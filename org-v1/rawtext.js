@@ -141,6 +141,8 @@ async function extractRaw(psid, log = console.log) {
     }
   }
   // Нийт хязгаараас хэтэрвэл файл бүрийг уртынх нь хэмжээгээр тайрна
+  // Хадгалах сангаас олдоогүй файлыг чимээгүй алгасахгүй — захиалагчийн «уншиж чадаагүй файл» жагсаалтад орно
+  for (const name of list.missing || []) { files.push({ name, ok: false, chars: 0, method: "", note: "файл хадгалагдаагүй байна, дахин илгээнэ үү" }); log(`[org-raw] ${name}: олдсонгүй (хадгалах сан)`); }
   const total = docs.reduce((s, d) => s + d.text.length, 0);
   if (total > CAP) for (const d of docs) { const n = Math.max(3000, Math.floor(CAP * d.text.length / total)); if (d.text.length > n) d.text = d.text.slice(0, n) + "\n…(тайрсан)"; }
   const text = docs.map(d => `=== Файл: ${d.name} ===\n${d.text}`).join("\n\n");
