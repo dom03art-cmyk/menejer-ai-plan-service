@@ -151,7 +151,7 @@ async function runOrg(job, log = console.log) {
       ? { title: "ГҮЙЦЭТГЭХ ЗАХИРЛЫН ТАЙЛАН", subtitle: "Төлөөлөн удирдах зөвлөлд", period: res.period, periodLabel: "Тайлант хугацаа: ", header: `${A.org_name} · Гүйцэтгэх захирлын ${per ? per.gen + " " : ""}тайлан` }
       : { title: per ? `${per.gen.toUpperCase()} АЖЛЫН ТАЙЛАН` : "АЖЛЫН ТАЙЛАН", subtitle: A.unit_name || A.reporter_title || "", period: res.period, periodLabel: "Тайлант хугацаа: ", header: `${A.org_name}${A.unit_name ? " · " + A.unit_name : ""} · ${per ? per.gen + " а" : "А"}жлын тайлан` };
   job.resYear = plan ? Y : res.year; job.per = per;
-  Object.assign(meta, { city: A.location && A.location.length < 40 ? A.location : "Улаанбаатар хот", year: `${new Date().getFullYear()} он` });
+  Object.assign(meta, { city: A.location && A.location.length < 60 ? A.location : "", year: `${new Date().getFullYear()} он` });
 
   step("6/8 Word, PDF угсарч байна");
   const args = { A, written: fz.written, fin, charts, th, meta, outline };

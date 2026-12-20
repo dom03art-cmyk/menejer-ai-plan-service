@@ -61,7 +61,7 @@ async function buildPdf({ A, written, fin, charts, th, meta, outline }) {
     ...(meta.subtitle ? [{ text: meta.subtitle, fontSize: 13, alignment: "center", margin: [0, 0, 0, 16] }] : []),
     { text: (meta.periodLabel || "Хамрах хугацаа: ") + meta.period, color: GREY, alignment: "center" },
     { canvas: [{ type: "line", x1: 60, y1: 0, x2: 410, y2: 0, lineWidth: 1.5, lineColor: P2 }], margin: [0, 16, 0, 0] },
-    { text: `${meta.city}\n${meta.year}`, alignment: "center", absolutePosition: { x: 0, y: 740 } },
+    { text: meta.city ? `${meta.city}\n${meta.year}` : meta.year, alignment: "center", absolutePosition: { x: 0, y: 740 } },
     { toc: { title: { text: "ГАРЧИГ", style: "h1", alignment: "center" }, numberStyle: { bold: false } }, pageBreak: "before" },
   ];
   for (const o of outline) {

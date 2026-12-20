@@ -28,9 +28,15 @@ const DESIGN = `Чи Монголын байгууллага, хувь хүмү�
 - missing_info: удирдамж эсвэл тайлангийн утга шаардаж буй ч материалд ОГТ байхгүй захиалагчийн өөрийн мэдээлэл (тоо, огноо, үр дүн, оролцогч, байгууллагын нэр г.м.) — 0–12 мөр, товч.
 - blocked=true зөвхөн: дипломын ажил, магистр/докторын ажил, курсын ажил, эссе, реферат, эрдэм шинжилгээний өгүүлэл гэх мэт өөрийн шинэ судалгаа, бүтээлч бичлэг шаардсан эрдэм шинжилгээний ажил захиалсан бол. Дадлагын тайлан, ажлын тайлан, төслийн тайлан, сургалт, арга хэмжээний тайлан нь blocked БИШ.
 - school=true: тайланг сургууль, коллеж, их сургуульд (багш, удирдагчид, дадлагын тайлан г.м.) өгөхөөр бол.
+- deliverables: удирдамж, ярианд «эцсийн үр дүн», «бэлтгэх зүйл», «гаргах материал» гэж жагсаасан зүйл бүрийг үгчлэн (жишээ нь «15 минутын илтгэлийн текст», «слайд тус бүрийн агуулга», «харьцуулсан хүснэгт»). Тус бүр бүтцэд ТУСДАА бүлэг болж орно.
+- instructions: захиалагчийн тусгай заавар, хориг, тайлбарлах арга (жишээ нь «амралттай ажилтныг сул тал гэж үзэхгүй», «хүн бүрээр тусад нь гаргаад нэгтгэ», «хугацаа 15 минут»), үгчлэн буюу товч, 0–10 мөр.
+- subjects: удирдамж, яриа «тус тусад нь», «хүн бүрээр», «багш бүрээр», «нэгж бүрээр» гэж шаардсан бол задлах хүн, нэгжийн нэр (материалд бичигдсэнээр). Ийм шаардлага байвал тэднийг тус тусад нь хамарсан бүлэг гаргаж, guide-д нэр бүрийг бич.
+- conflicts: ижил үзүүлэлтийн тоо материалын хооронд зөрж байвал [{"item":"үзүүлэлт","values":"А файл: ...; Б файл: ..."}], 0–12. Зөрүүг өөрөө шийдэхгүй.
+- Хүснэгт, тоо хэнийх (нэг хүн, нэгж, эсвэл байгууллагын нийт) болохыг бусад материалтай (нэр, ижил тоо) тулгаж тогтоо. Гарчиг, нэргүй хүснэгтийг «нийт» гэж бүү таамагла; тогтоосноо холбогдох бүлгийн guide-д бич.
+- location: байгууллага, тайлагнагчийн байршлыг (жишээ нь «Төв аймгийн Батсүмбэр сум», «Дархан-Уул аймаг», «Улаанбаатар, Сүхбаатар дүүрэг») зөвхөн материал, ярианаас ав; таамаглахгүй, байхгүй бол "".
 - Хувийн нууцын мэдээлэл (регистр, утас, эрүүл мэнд)-ийг бүтцэд оруулахгүй.
 ЗӨВХӨН JSON:
-{"blocked":false,"block_reason":"","title":"ТАЙЛАНГИЙН НЭР","subtitle":"хэнд/хаана (байхгүй бол \\"\\")","org_name":"","unit_name":"","reporter_title":"","period":"хамрах хугацаа (байхгүй бол \\"\\")","topic":"сэдэв 1 өгүүлбэр","guideline_found":false,"school":false,"sections":[{"t":"Гарчиг","words":400,"guide":"","research":false}],"missing_info":[],"research_query":"ерөнхий агуулгын судалгааны сэдэв эсвэл \\"\\""}`;
+{"blocked":false,"block_reason":"","title":"ТАЙЛАНГИЙН НЭР","subtitle":"хэнд/хаана (байхгүй бол \\"\\")","org_name":"","unit_name":"","reporter_title":"","location":"байгууллагын байршил: сум/дүүрэг, аймаг/хот (материалд байхгүй бол \\"\\")","deliverables":[],"instructions":[],"subjects":[],"conflicts":[],"period":"хамрах хугацаа (байхгүй бол \\"\\")","topic":"сэдэв 1 өгүүлбэр","guideline_found":false,"school":false,"sections":[{"t":"Гарчиг","words":400,"guide":"","research":false}],"missing_info":[],"research_query":"ерөнхий агуулгын судалгааны сэдэв эсвэл \\"\\""}`;
 
 const DESIGN_PLAN = `Чи Монголын байгууллага, хувь хүмүүст төлөвлөгөө, удирдамж, хөтөлбөр боловсруулдаг туршлагатай мэргэжилтэн. Захиалагчийн ЯРИА, МАТЕРИАЛ-аас төлөвлөгөөний БҮТЭЦ гаргана.
 Дүрэм:
@@ -42,9 +48,15 @@ const DESIGN_PLAN = `Чи Монголын байгууллага, хувь хү
 - missing_info: төлөвлөгөөнд зайлшгүй хэрэгтэй ч материалд ОГТ байхгүй захиалагчийн шийдэх мэдээлэл (хариуцагч, төсвийн дүн, батлах огноо, тоон зорилт, байгууллагын нэр г.м.) — 0–12 мөр, товч.
 - blocked=true зөвхөн: дипломын ажил, магистр/докторын ажил, курсын ажил, эссе, реферат, эрдэм шинжилгээний өгүүлэл (төлөвлөгөө, proposal-ыг нь оролцуулан) гэх мэт эрдэм шинжилгээний ажил захиалсан бол. Дадлагын, ажлын, төслийн, сургалтын, арга хэмжээний төлөвлөгөө нь blocked БИШ.
 - school=true: төлөвлөгөөг сургууль, коллеж, их сургуульд (багш, удирдагчид, дадлагын төлөвлөгөө г.м.) өгөхөөр бол.
+- deliverables: удирдамж, ярианд «эцсийн үр дүн», «бэлтгэх зүйл», «гаргах материал» гэж жагсаасан зүйл бүрийг үгчлэн (жишээ нь «15 минутын илтгэлийн текст», «слайд тус бүрийн агуулга», «харьцуулсан хүснэгт»). Тус бүр бүтцэд ТУСДАА бүлэг болж орно.
+- instructions: захиалагчийн тусгай заавар, хориг, тайлбарлах арга (жишээ нь «амралттай ажилтныг сул тал гэж үзэхгүй», «хүн бүрээр тусад нь гаргаад нэгтгэ», «хугацаа 15 минут»), үгчлэн буюу товч, 0–10 мөр.
+- subjects: удирдамж, яриа «тус тусад нь», «хүн бүрээр», «багш бүрээр», «нэгж бүрээр» гэж шаардсан бол задлах хүн, нэгжийн нэр (материалд бичигдсэнээр). Ийм шаардлага байвал тэднийг тус тусад нь хамарсан бүлэг гаргаж, guide-д нэр бүрийг бич.
+- conflicts: ижил үзүүлэлтийн тоо материалын хооронд зөрж байвал [{"item":"үзүүлэлт","values":"А файл: ...; Б файл: ..."}], 0–12. Зөрүүг өөрөө шийдэхгүй.
+- Хүснэгт, тоо хэнийх (нэг хүн, нэгж, эсвэл байгууллагын нийт) болохыг бусад материалтай (нэр, ижил тоо) тулгаж тогтоо. Гарчиг, нэргүй хүснэгтийг «нийт» гэж бүү таамагла; тогтоосноо холбогдох бүлгийн guide-д бич.
+- location: байгууллага, тайлагнагчийн байршлыг (жишээ нь «Төв аймгийн Батсүмбэр сум», «Дархан-Уул аймаг», «Улаанбаатар, Сүхбаатар дүүрэг») зөвхөн материал, ярианаас ав; таамаглахгүй, байхгүй бол "".
 - Хувийн нууцын мэдээлэл (регистр, утас, эрүүл мэнд)-ийг бүтцэд оруулахгүй.
 ЗӨВХӨН JSON:
-{"blocked":false,"block_reason":"","title":"ТӨЛӨВЛӨГӨӨНИЙ НЭР","subtitle":"хэнд/хаана (байхгүй бол \\"\\")","org_name":"","unit_name":"","reporter_title":"","period":"хамрах хугацаа (байхгүй бол \\"\\")","topic":"сэдэв 1 өгүүлбэр","guideline_found":false,"school":false,"sections":[{"t":"Гарчиг","words":400,"guide":"","research":false}],"missing_info":[],"research_query":"ерөнхий агуулгын судалгааны сэдэв эсвэл \\"\\""}`;
+{"blocked":false,"block_reason":"","title":"ТӨЛӨВЛӨГӨӨНИЙ НЭР","subtitle":"хэнд/хаана (байхгүй бол \\"\\")","org_name":"","unit_name":"","reporter_title":"","location":"байгууллагын байршил: сум/дүүрэг, аймаг/хот (материалд байхгүй бол \\"\\")","deliverables":[],"instructions":[],"subjects":[],"conflicts":[],"period":"хамрах хугацаа (байхгүй бол \\"\\")","topic":"сэдэв 1 өгүүлбэр","guideline_found":false,"school":false,"sections":[{"t":"Гарчиг","words":400,"guide":"","research":false}],"missing_info":[],"research_query":"ерөнхий агуулгын судалгааны сэдэв эсвэл \\"\\""}`;
 
 // Бүтээгдэхүүн тус бүрийн текст
 const KIND = {
@@ -61,8 +73,28 @@ const KIND = {
 const RSYS = `Чи судлаач. web_search хэрэгслээр хайлт хийж, зөвхөн эх сурвалжтай, огноотой баримтыг цуглуул. Ишлэл хуулахгүй, өөрийн үгээр товч бич. Эх сурвалжгүй тоо бүү зохио. Монголын эх сурвалжийг (хууль, яам, ҮСХ, байгууллагын албан сайт) тэргүүнд.
 Зөвхөн JSON: {"facts":[{"topic":"law|sector|method|term|other","fact":"Монгол хэлээр","source":"байгууллага/сайт","date":"он-сар"}]}. 8–20 баримт.`;
 
+const arr = (x, n) => (Array.isArray(x) ? x : []).map((v) => String(v || "").trim()).filter(Boolean).slice(0, n);
+const words = (t) => String(t).toLowerCase().replace(/[«»"'.,:;()]/g, " ").split(/\s+/).filter((w) => w.length > 3);
+// Удирдамжийн «эцсийн үр дүн» бүр бүлэгтэй эсэх, «хүн бүрээр» шаардлага бүтцэд орсон эсэхийг кодоор шалгаж, дутвал бүлэг нэмнэ
+function ensureCoverage(d) {
+  const secs = (Array.isArray(d.sections) ? d.sections : []).filter((s) => s && s.t); const added = [];
+  const hay = () => secs.map((s) => `${s.t} ${s.guide || ""}`.toLowerCase()).join(" | ");
+  for (const del of arr(d.deliverables, 10)) {
+    const key = words(del).slice(0, 3); if (!key.length) continue;
+    const hit = secs.some((s) => { const w = words(s.t); return key.filter((k) => w.some((x) => x.startsWith(k.slice(0, 5)))).length >= Math.min(2, key.length); });
+    if (!hit) { const sec = { t: del.replace(/^\s*\d+[.)]\s+/, "").slice(0, 90), words: 600, guide: `Удирдамжийн эцсийн үр дүнд шаардсан «${del}»-ийг бүрэн бэлтгэ.`, research: false }; secs.splice(Math.max(1, secs.length - 1), 0, sec); added.push(sec.t); }
+  }
+  const subj = arr(d.subjects, 12);
+  if (subj.length >= 2) {
+    const h = hay(); const miss = subj.filter((n) => !h.includes(n.toLowerCase().split(/[ .]+/).filter((w) => w.length > 2).pop() || n.toLowerCase()));
+    if (miss.length) { const sec = { t: "Хүн, нэгж тус бүрийн үр дүн", words: 900, guide: `Удирдамжийн шаардлагаар ${subj.join(", ")} тус бүрийн мэдээллийг тусдаа дэд хэсэг, хүснэгтээр он оноор нь гаргаж, дараа нь нэгтгэн тайлбарла. Материалд байхгүй оныг хоосон үлдээ.`, research: false }; secs.splice(Math.max(1, secs.length - 1), 0, sec); added.push(sec.t); }
+  }
+  d.sections = secs.slice(0, 16); d._added = added;
+  return d;
+}
+
 function buildOutline(d, K = KIND.report_custom) {
-  const secs = (Array.isArray(d.sections) ? d.sections : []).filter((s) => s && s.t).slice(0, 14);
+  const secs = (Array.isArray(d.sections) ? d.sections : []).filter((s) => s && s.t).slice(0, 16);
   if (secs.length < 3) throw new Error(`${K.noun === "Тайлан" ? "Тайлангийн" : "Төлөвлөгөөний"} бүтэц гаргаж чадсангүй`);
   const out = [];
   secs.forEach((s, i) => {
@@ -75,6 +107,7 @@ function buildOutline(d, K = KIND.report_custom) {
   const last = out[out.length - 1]; if (/дүгнэлт|санал|хураангуй|төгсгөл/i.test(last.t)) last.group = "summary";
   if ((d._research || []).length) out.push({ id: "SRC", lvl: 1, t: "АШИГЛАСАН ЭХ СУРВАЛЖ", group: "static", attach: ["sources"] });
   if ((d.missing_info || []).length) out.push({ id: "A1", lvl: 1, t: "ХАВСРАЛТ. НӨХӨХ МЭДЭЭЛЭЛ", group: "static", attach: ["missing"] });
+  if ((d.conflicts || []).length) out.push({ id: "A2", lvl: 1, t: "ХАВСРАЛТ. БАТАЛГААЖУУЛАХ, ЗӨРҮҮТЭЙ МЭДЭЭЛЭЛ", group: "static", attach: ["conflicts"] });
   return out;
 }
 
@@ -116,8 +149,10 @@ async function runCustom(job, log = console.log) {
       catch (e) { if (/credit balance/i.test(e.message || "")) throw e; log(`[org ${job.id}] судалгаа амжилтгүй: ${e.message}`); }
     }
   }
+  if (!snap) { ensureCoverage(d); if (d._added.length) log(`[org ${job.id}] удирдамжийн шаардлагаар нэмсэн бүлэг: ${d._added.join("; ")}`); }
   const outline = buildOutline(d, K);
-  const A = { org_name: d.org_name || d.unit_name || K.noun, unit_name: d.unit_name || "", reporter_title: d.reporter_title || "", year: "", brand: { name: d.org_name || "", slogan: "" },
+  const loc = String(d.location || "").trim();
+  const A = { org_name: d.org_name || d.unit_name || K.noun, unit_name: d.unit_name || "", location: loc.length >= 2 && loc.length <= 60 ? loc : "", reporter_title: d.reporter_title || "", year: "", brand: { name: d.org_name || "", slogan: "" },
     missing_info: (d.missing_info || []).slice(0, 12), assumed_fields: [] };
   if (snap && snap.A) Object.assign(A, snap.A);
 
@@ -126,12 +161,13 @@ async function runCustom(job, log = console.log) {
     rp = MOCK() ? { actionable: true, inScope: true, sections: [outline[0].id], patch: null, note: "туршилт" } : await REV.plan({ request: job.revision, outline, A, m: {}, cfg: null, product: P });
     if (!rp.actionable) throw Object.assign(new Error("Таны мессежид ямар засвар хийхийг заагаагүй байна."), { status: "revision_rejected", code: "not_actionable" });
     if (!rp.inScope) throw Object.assign(new Error("Энэ засвар өмнө хүргэсэн баримтын хүрээнээс гадуур байна."), { status: "revision_rejected", code: "out_of_scope" });
-    if (rp.patch && rp.patch.A) for (const k of ["org_name", "unit_name", "reporter_title"]) if (rp.patch.A[k]) A[k] = String(rp.patch.A[k]);
+    if (rp.patch && rp.patch.A) for (const k of ["org_name", "unit_name", "reporter_title", "location"]) if (rp.patch.A[k]) A[k] = String(rp.patch.A[k]);
     if (!rp.sections.length) rp.sections = outline.filter((o) => o.group !== "static").map((o) => o.id);
   }
 
   step("4/6 бүлгүүдийг бичиж байна");
-  const facts = { report_title: d.title, topic: d.topic, period: d.period || "", guideline_found: !!d.guideline_found, missing_info: A.missing_info };
+  const facts = { report_title: d.title, topic: d.topic, period: d.period || "", guideline_found: !!d.guideline_found, missing_info: A.missing_info,
+    customer_instructions: arr(d.instructions, 10), required_deliverables: arr(d.deliverables, 10), subjects_each: arr(d.subjects, 12), conflicting_numbers: (Array.isArray(d.conflicts) ? d.conflicts : []).slice(0, 12) };
   const ctx = { product: P, A, facts, digest: null, research: { general: d._research || [] }, conversation: job.conversation || "", raw: raw.text || "", outline };
   let written0;
   if (snap) {
@@ -144,10 +180,11 @@ async function runCustom(job, log = console.log) {
   const th = pickTheme({ company: { name: A.org_name } }, job.conversation);
   const charts = await renderAll({ ...fz.specs }, th);
   const fin = { facts, charts: {}, sources: [...new Set((d._research || []).map((x) => `${x.source}${x.date ? ", " + x.date : ""}`))].slice(0, 30),
-    blocks: { missing: A.missing_info.length ? [{ type: "table", caption: K.missCap, headers: ["№", "Нөхөх мэдээлэл"], rows: A.missing_info.map((x, i) => [String(i + 1), x]), widths: [10, 90] }] : [] } };
+    blocks: { conflicts: (d.conflicts || []).length ? [{ type: "table", caption: "Материалын хооронд зөрүүтэй тоо (захиалагч баталгаажуулна)", headers: ["№", "Үзүүлэлт", "Эх сурвалж дахь утга"], rows: d.conflicts.slice(0, 12).map((c, i) => [String(i + 1), String(c.item || ""), String(c.values || "")]), widths: [8, 32, 60] }] : [],
+      missing: A.missing_info.length ? [{ type: "table", caption: K.missCap, headers: ["№", "Нөхөх мэдээлэл"], rows: A.missing_info.map((x, i) => [String(i + 1), x]), widths: [10, 90] }] : [] } };
   fin.sources.push(...raw.files.filter((f) => f.ok).map((f) => `Захиалагчийн материал: ${f.name}`));
   const meta = { title: String(d.title || K.NOUN).toUpperCase().slice(0, 120), subtitle: d.subtitle || A.unit_name || "", period: d.period || "", periodLabel: d.period ? "Хамрах хугацаа: " : "",
-    header: `${A.org_name}${d.title ? " · " + d.title : ""}`.slice(0, 90), city: "Улаанбаатар хот", year: `${new Date().getFullYear()} он` };
+    header: `${A.org_name}${d.title ? " · " + d.title : ""}`.slice(0, 90), city: A.location, year: `${new Date().getFullYear()} он` };
   const args = { A, written: fz.written, fin, charts, th, meta, outline };
   const doc = await buildDoc(args);
   let pdf = null;

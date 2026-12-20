@@ -91,7 +91,7 @@ async function buildDoc({ A, written, fin, charts, th, meta, outline }) {
   if (A.brand.slogan) cover.push(center(A.brand.slogan, { before: 120, italics: true, color: P2 }));
   cover.push(center(meta.title, { before: 2600, bold: true, size: meta.title.length > 26 ? 40 : 52, color: P1, border: { top: rule } }));
   if (meta.subtitle) cover.push(center(meta.subtitle, { before: 240, size: 26 }));
-  cover.push(center((meta.periodLabel || "Хамрах хугацаа: ") + meta.period, { before: 400, color: GREY, border: { bottom: rule } }), center(meta.city, { before: 4200 }), center(meta.year, { before: 60 }));
+  cover.push(center((meta.periodLabel || "Хамрах хугацаа: ") + meta.period, { before: 400, color: GREY, border: { bottom: rule } }), ...(meta.city ? [center(meta.city, { before: 4200 }), center(meta.year, { before: 60 })] : [center(meta.year, { before: 4200 })]));
 
   const body = [center("ГАРЧИГ", { bold: true, size: 30, color: P1, after: 240 }), new TableOfContents("Гарчиг", { hyperlink: true, headingStyleRange: "1-2" })];
   for (const o of outline) {

@@ -42,6 +42,9 @@ ${outline.filter((o) => o.t && o.lvl <= 2).map((o) => o.t).join("; ")}
 {"type":"gantt","title":"нэр","periods":["1-р сар","..."],"tasks":[{"name":"","start":0,"length":3}]}   (start нь periods-ийн индекс)`;
 }
 
+// «Удирдамжаар» тайлан, төлөвлөгөөнд захиалагчийн заавар, зөрүү, хүн бүрээр задлах шаардлагыг заавал мөрдүүлнэ
+const CUSTOM_RULES = " ТООЦООНЫ ТОО доторх customer_instructions-ыг заавал мөрд (жишээ нь амралттай ажилтныг сул тал гэж бүү тайлбарла). subjects_each байвал тэдгээр хүн, нэгж бүрийг тус тусад нь, он оноор нь харуулж, дараа нь нэгтгэ; нэг ч хүнийг орхихгүй. Хүснэгт, тоо хэнийх (нэг хүн, нэгж, эсвэл нийт) болохыг материалаас тогтоож бич; тодорхойгүй бол «нийт» гэж бүү бич. conflicting_numbers-д орсон үзүүлэлтийн тоог дур мэдэн сонгохгүй: хоёр утгыг хоёуланг нь дурдаж «[Баталгаажуулах]» гэж тэмдэглэ.";
+ROLE.report_custom += CUSTOM_RULES; ROLE.plan_custom += CUSTOM_RULES;
 const STYLES = {};
 const styleFor = (p, outline = OUTLINES[p]) => { const k = outline === OUTLINES[p] ? p : p + "|" + outline.map((o) => o.t || "").join("|"); return (STYLES[k] = STYLES[k] || style(p, outline)); };
 

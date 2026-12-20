@@ -128,7 +128,7 @@ async function makeXlsx() {
     x = await M.addFile("444", { name: "f60.txt", mime: "text/plain", buf: Buffer.from("y"), count: { units: 1 } });
     assert.ok(!x.ok && /60/.test(x.error));
     const big = Buffer.alloc(25 * 1024 * 1024 - 100);
-    for (let i = 0; i < 6; i++) assert.ok((await M.addFile("555", { name: `b${i}.pdf`, mime: "application/pdf", buf: big, count: { units: 1 } })).ok);
+    for (let i = 0; i < 6; i++) { const b = Buffer.from(big); b[0] = i; assert.ok((await M.addFile("555", { name: `b${i}.pdf`, mime: "application/pdf", buf: b, count: { units: 1 } })).ok); } // агуулга өөр (ижил агуулгыг давхардал гэж тооцдог болсон)
     x = await M.addFile("555", { name: "b6.pdf", mime: "application/pdf", buf: Buffer.alloc(2 * 1024 * 1024), count: { units: 1 } });
     assert.ok(!x.ok && /150MB/.test(x.error), JSON.stringify(x));
     const tooBig = await up("huge.txt", "text/plain", Buffer.alloc(25 * 1024 * 1024 + 10, 65));

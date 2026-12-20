@@ -78,6 +78,16 @@ function withLock(psid, fn) {
 
 // ---- API ----
 // count — quote.countFile-ийн үр дүн ({ kind, pages, units, note }). Буцаах: { ok, file } эсвэл { ok:false, error }
+// Word, PowerPoint-ийн үгийн хурууны хээ (давхардсан хувилбарыг танихад)
+async function textSig(buf, kind) {
+  let t = "";
+  if (kind === "pptx") t = await require("./extract").pptxText(buf);
+  else if (kind === "docx") t = (await require("mammoth").extractRawText({ buffer: buf })).value;
+  else return [];
+  const w = [...new Set(String(t).toLowerCase().split(/[^a-zа-яөүё0-9]+/i).filter((x) => x.length > 3))];
+  return w.map((x) => crypto.createHash("md5").update(x).digest("hex").slice(0, 8)).slice(0, 600);
+}
+
 function addFile(psid, { name, mime, buf, count }) {
   psid = String(psid || "");
   return withLock(psid, async () => {
@@ -85,7 +95,8 @@ function addFile(psid, { name, mime, buf, count }) {
     if (!Buffer.isBuffer(buf) || !buf.length) return { ok: false, error: "Файл хоосон байна" };
     if (buf.length > LIMITS.maxFileBytes) return { ok: false, error: `Файл хэт том байна (${mb(buf.length)}MB). Нэг файл 25MB хүртэл байна. Файлаа хувааж эсвэл чухал хуудсуудыг нь илгээнэ үү.` };
     const list = await getJSON(K.files(psid), []);
-    const dup = list.find(f => f.name === name && f.size === buf.length);
+    const sha = crypto.createHash("sha1").update(buf).digest("hex");
+    const dup = list.find(f => (f.sha && f.sha === sha) || (f.name === name && f.size === buf.length));
     if (dup) return { ok: true, file: dup, duplicate: true };
     if (list.length >= LIMITS.maxFiles) return { ok: false, error: `Нэг захиалгад ${LIMITS.maxFiles} хүртэл файл илгээх боломжтой. Илүү файлаа нэгтгэж (жишээ нь нэг PDF болгож) илгээнэ үү.` };
     const total = list.reduce((s, f) => s + f.size, 0);
@@ -93,6 +104,16 @@ function addFile(psid, { name, mime, buf, count }) {
     const id = crypto.randomBytes(6).toString("hex");
     const c = count || {};
     const file = { id, name: String(name || "файл").slice(0, 200), mime: String(mime || ""), size: buf.length, kind: c.kind || "", pages: c.pages || null, units: Number(c.units) || 0, note: c.note || "", at: new Date().toISOString() };
+    file.sha = sha;
+    // Ижил илтгэл, баримтын хоёр хувилбар уу? (AI-гүй, үгийн давхцлаар) — захиалагчид сануулна, автоматаар хасахгүй
+    try {
+      const sig = await textSig(buf, c.kind || "");
+      if (sig.length >= 30) {
+        file.sig = sig; const S = new Set(sig);
+        const twin = list.find((f) => Array.isArray(f.sig) && f.sig.length >= 30 && (f.sig.filter((x) => S.has(x)).length / Math.min(S.size, f.sig.length)) >= 0.6);
+        if (twin) file.note = [file.note, `«${twin.name}» файлтай агуулга нь ихээхэн ижил — нэг баримтын хоёр хувилбар бол хэрэггүйг нь устгаж болно`].filter(Boolean).join("; ");
+      }
+    } catch (_) { }
     await putBuf(K.file(psid, id), buf);
     list.push(file);
     await setJSON(K.files(psid), list);
