@@ -5,6 +5,7 @@
 // REDIS_URL байхгүй бол процессын санах ойд (туршилт).
 const zlib = require("zlib");
 const { callJSON, WRITER } = require("../plan-v2/claude");
+const { ORG_WRITER } = require("./model");
 const TTL = Number(process.env.ORG_SNAP_TTL_DAYS || 30) * 86400;
 const mem = new Map();
 let ready = null;
@@ -52,7 +53,7 @@ async function plan({ request, outline, A, m, cfg, product }) {
         staff: (cfg.staff || []).map((x) => ({ title: x.title, count: x.count, gross: x.gross, start: x.start, end: x.end })), expenses: (cfg.expenses || []).map((x) => ({ name: x.name, monthly: x.monthly, annual: x.annual, pct_of_income: x.pct_of_income })),
         initiatives: (cfg.initiatives || []).map((x) => ({ name: x.name, budget: x.budget, start: x.start, end: x.end })), capex: cfg.capex || [], loans: cfg.loans || [] }
     : { indicators: (m.indicators || []).map((x) => ({ name: x.name, unit: x.unit, value: x.value, target: x.target, monthly: x.monthly, prev: x.prev })) };
-  const out = await callJSON({ system: PLANNER, model: WRITER, maxTokens: 8000,
+  const out = await callJSON({ system: PLANNER, model: ORG_WRITER, maxTokens: 8000,
     user: `ЗАСВАРЫН ХҮСЭЛТ:\n${String(request).slice(0, 4000)}\n\nБАЙГУУЛЛАГА: ${JSON.stringify({ org_name: A.org_name, unit_name: A.unit_name, reporter_title: A.reporter_title })}\n\nОДООГИЙН ТОО:\n${JSON.stringify(current).slice(0, 40000)}\n\nХЭСГҮҮДИЙН ЖАГСААЛТ:\n${items.join("\n")}` });
   const valid = new Set(outline.filter((o) => o.group !== "static").map((o) => o.id));
   return { actionable: out.actionable !== false, inScope: out.in_scope !== false, sections: (out.sections || []).map(String).filter((id) => valid.has(id)), patch: out.patch && typeof out.patch === "object" ? out.patch : null, note: String(out.note || "") };

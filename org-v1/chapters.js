@@ -1,5 +1,6 @@
 // Хэсэг тус бүрийг ТУСДАА Claude дуудлагаар бичнэ (marketing-v1-тэй ижил зарчим). Хүснэгт, графикийн тоог код оруулна; AI зөвхөн тайлбар бичнэ.
 const { callJSON } = require("../plan-v2/claude");
+const { ORG_WRITER } = require("./model");
 const { sanitize } = require("../marketing-v1/chapters");
 const OUTLINES = require("./outlines");
 
@@ -78,7 +79,7 @@ async function writeSection(item, ctx) {
   const scope = (ctx.product === "report_dept" || ctx.product === "plan_dept") && ctx.A.org_wide ? `ХАМРАХ ХҮРЭЭ: Материалд байгууллагын хэмжээний мэдээлэл (санхүүгийн тайлан, олон хэлтэс, ТУЗ-ийн шийдвэр) байгаа ч энэ бол ЗӨВХӨН «${ctx.A.unit_name || "тайлагнагч нэгж"}»-ийн ажлын ${ctx.product === "plan_dept" ? "төлөвлөгөө" : "тайлан"}. Байгууллагын санхүүгийн үр дүнг шинжлэх, ТУЗ-ийн шийдвэрийн биелэлт, бусад хэлтсийн ажлыг дүгнэх, ТУЗ-д шийдүүлэх асуудал бичихгүй; зөвхөн энэ нэгжид хамаарах баримтыг ашигла.\n\n` : "";
   const user = (ctx.periodNote || "") + scope + `${facts.length ? "СУДАЛГААНЫ БАРИМТ:\n" + JSON.stringify(facts).slice(0, 14000) + "\n\n" : ""}БИЧИХ ХЭСЭГ:\n- id "${item.id}" — ${item.t}: доод тал нь ${item.words || 100} үг. ${item.guide || ""}${item.attach ? " [Код оруулах: " + item.attach.join(", ") + "]" : ""}`;
   const rev = ctx.revision ? `\n\nЗАСВАРЫН ХҮСЭЛТ (заавал тусга):\n${ctx.revision.request}\n\nЭНЭ ХЭСГИЙН ӨМНӨХ ХУВИЛБАР (блокууд):\n${JSON.stringify(ctx.revision.previous[item.id] || []).slice(0, 30000)}\n\nӨмнөх хувилбарыг үндэс болгож, засварын хүсэлтэд хамаарах агуулгыг шинэчил. Хүсэлтэд хамааралгүй агуулгыг хадгал. Тоог дээрх тооцооноос дахин шалгаж, зөрсөн тоог шинэчил. Хэсгийг бүтнээр нь буцаа.` : "";
-  const out = await callJSON({ system: styleFor(ctx.product, ctx.outline || OUTLINES[ctx.product]), cached: ctx._cached, user: user + rev, maxTokens: item.maxTokens || Number(process.env.ORG_SECTION_MAX_TOKENS || 16000) });
+  const out = await callJSON({ system: styleFor(ctx.product, ctx.outline || OUTLINES[ctx.product]), cached: ctx._cached, user: user + rev, model: ORG_WRITER, maxTokens: item.maxTokens || Number(process.env.ORG_SECTION_MAX_TOKENS || 16000) });
   const sec = (out.sections || []).find((s) => String(s.id) === item.id) || (out.sections || [])[0];
   return fixText(sanitize(sec && Array.isArray(sec.blocks) ? sec.blocks.filter((b) => b && b.type) : []));
 }
