@@ -10,6 +10,7 @@ const { buildDoc } = require("./document");
 const { buildPdf } = require("./pdf");
 const REV = require("./revise");
 const { callJSON, WRITER } = require("../plan-v2/claude");
+const { ORG_WRITER } = require("./model");
 const { fbText, fbFile } = require("../plan-v2/util");
 const { pickTheme } = require("../plan-v2/theme");
 const { checkContent, blockedError } = require("../plan-v2/guard");
@@ -134,7 +135,7 @@ async function runCustom(job, log = console.log) {
   let d;
   if (snap) d = snap.d;
   else if (MOCK()) d = job.mockDesign || { title: `ТУРШИЛТЫН ${K.NOUN}`, org_name: "Туршилт", sections: [{ t: "Оршил", words: 150 }, { t: "Хийсэн ажил", words: 300 }, { t: "Дүгнэлт", words: 150 }], missing_info: ["Огноо"] };
-  else d = await callJSON({ system: K.design, model: WRITER, maxTokens: 8000, user: `ЗАХИАЛАГЧИЙН ЯРИА:\n${String(job.conversation || "").slice(0, 8000)}\n\nМАТЕРИАЛ:\n${String(raw.text || "").slice(0, 60000)}\n\nБүтцийг JSON-оор гарга.` });
+  else d = await callJSON({ system: K.design, model: ORG_WRITER, maxTokens: 8000, user: `ЗАХИАЛАГЧИЙН ЯРИА:\n${String(job.conversation || "").slice(0, 8000)}\n\nМАТЕРИАЛ:\n${String(raw.text || "").slice(0, 60000)}\n\nБүтцийг JSON-оор гарга.` });
   if (!snap && d && (d.blocked === true || d.blocked === "true")) {
     log(`[org ${job.id}] академик ажил — хийхгүй: ${d.block_reason || ""}`);
     throw Object.assign(blockedError({ category: "academic", reason: d.block_reason || "эрдэм шинжилгээний ажил" }), { customerMsg: ACADEMIC_MSG });
@@ -145,7 +146,7 @@ async function runCustom(job, log = console.log) {
     d._research = [];
     const q = String(d.research_query || "").trim();
     if (q && !MOCK() && (d.sections || []).some((s) => s && s.research)) {
-      try { d._research = (await callJSON({ system: RSYS, user: `Монгол Улсын нөхцөлд: ${q}. ${P === "plan_custom" ? "Төлөвлөгөөний" : "Тайлангийн"} сэдэв: ${d.topic || d.title}`, webSearch: true, maxSearches: 6, maxTokens: 12000, model: WRITER })).facts || []; }
+      try { d._research = (await callJSON({ system: RSYS, user: `Монгол Улсын нөхцөлд: ${q}. ${P === "plan_custom" ? "Төлөвлөгөөний" : "Тайлангийн"} сэдэв: ${d.topic || d.title}`, webSearch: true, maxSearches: 6, maxTokens: 12000, model: ORG_WRITER })).facts || []; }
       catch (e) { if (/credit balance/i.test(e.message || "")) throw e; log(`[org ${job.id}] судалгаа амжилтгүй: ${e.message}`); }
     }
   }

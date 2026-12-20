@@ -2,6 +2,7 @@
 //   planIntake({conversation, docs})   → { A, cfg }           (жилийн төлөвлөгөө)
 //   reportIntake({conversation, docs, product}) → { A, m, digest } (хэлтсийн / захирлын тайлан)
 const { callJSON, WRITER } = require("../plan-v2/claude");
+const { ORG_WRITER } = require("./model");
 const { chunk } = require("./rawtext");
 
 const RULES = `Ерөнхий дүрэм:
@@ -50,7 +51,7 @@ kind "sales" бол price × units_annual (эсвэл units_monthly[12]); "amoun
 async function notesFrom(docs, system, log) {
   const parts = chunk(docs), out = [];
   for (const [i, p] of parts.entries()) {
-    try { out.push(await callJSON({ system, user: `МАТЕРИАЛЫН ХЭСЭГ ${i + 1}/${parts.length}:\n${p}`, model: WRITER, maxTokens: 16000 })); log(`[org-intake] хэсэг ${i + 1}/${parts.length} уншлаа`); }
+    try { out.push(await callJSON({ system, user: `МАТЕРИАЛЫН ХЭСЭГ ${i + 1}/${parts.length}:\n${p}`, model: ORG_WRITER, maxTokens: 16000 })); log(`[org-intake] хэсэг ${i + 1}/${parts.length} уншлаа`); }
     catch (e) { if (/credit balance/i.test(e.message || "")) throw e; log(`[org-intake] хэсэг ${i + 1} уншиж чадсангүй: ${e.message}`); }
   }
   return out;
@@ -64,7 +65,7 @@ async function planIntake({ conversation = "", docs = [], year, period = null },
   if (total <= DIRECT_LIMIT) material = "МАТЕРИАЛ (бүтэн текст):\n" + docs.map(d => `=== Файл: ${d.name} ===\n${d.text}`).join("\n\n");
   else material = "МАТЕРИАЛААС ТҮҮВЭРЛЭСЭН БАРИМТ (хэсэг бүрээр):\n" + JSON.stringify(await notesFrom(docs, PLAN_NOTES, log));
   const Y = year || new Date().getFullYear() + 1;
-  const r = await callJSON({ system: PLAN_BUILD, model: WRITER, maxTokens: 24000,
+  const r = await callJSON({ system: PLAN_BUILD, model: ORG_WRITER, maxTokens: 24000,
     user: `Төлөвлөх он: ${Y}${period ? "" : " (захиалагч өөр он хэлсэн бол түүнийг ав)"}.${period ? `\nТӨЛӨВЛӨГӨӨНИЙ ХУГАЦАА: ${period.full}. cfg-д байгууллагын ${Y} оны бүтэн 12 сарын загварыг өгнө (орлого, орон тоо, зардал ердийнхөөрөө), харин төсөл, санаачилга (initiatives), хөрөнгө оруулалтыг энэ хугацаанд (${period.range}) хийгдэхээр төлөвлө. Тооцоо зөвхөн энэ хугацааны саруудыг авна.` : ""}\n\nЗАХИАЛАГЧИЙН ЯРИА:\n${String(conversation).slice(0, 20000) || "(байхгүй)"}\n\n${material}` });
   const A = r.A || {}, cfg = r.cfg || {};
   A.org_name = A.org_name || cfg.org_name || "Байгууллага"; cfg.org_name = cfg.org_name || A.org_name;
@@ -153,7 +154,7 @@ async function reportIntake({ conversation = "", docs = [], product = "report_de
   const indicators = mergeIndicators(notes.flatMap((n) => n.indicators || []), issues);
   let digest = notes.length === 1 ? notes[0].digest || {} : null;
   if (!digest) {
-    try { digest = await callJSON({ system: DIGEST_MERGE, model: WRITER, maxTokens: 20000, user: JSON.stringify(notes.map((n) => n.digest || {})).slice(0, 180000) }); }
+    try { digest = await callJSON({ system: DIGEST_MERGE, model: ORG_WRITER, maxTokens: 20000, user: JSON.stringify(notes.map((n) => n.digest || {})).slice(0, 180000) }); }
     catch (e) { if (/credit balance/i.test(e.message || "")) throw e; log(`[org-intake] тойм нэгтгэж чадсангүй, шууд залгав: ${e.message}`);
       digest = {}; for (const n of notes) for (const [k, v] of Object.entries(n.digest || {})) digest[k] = [...(digest[k] || []), ...(Array.isArray(v) ? v : [v])]; }
   }
