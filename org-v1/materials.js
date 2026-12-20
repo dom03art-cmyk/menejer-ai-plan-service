@@ -43,23 +43,42 @@ async function setJSON(key, val) {
   if (!c) return memSet(key, s);
   await c.set(key, s, { EX: ttl() });
 }
+// Файлын агуулгыг Render Disk дээр хадгална (ORG_FILES_DIR, эсвэл PHOTO_DIR/org-files). Redis-ийн 25MB санах ой дүүрэхэд
+// allkeys-lru бодлогоор файл чимээгүй устдаг байсныг засна. Disk тохируулаагүй бол өмнөх шигээ Redis/санах ой.
+const fs = require("fs"), path = require("path");
+const DISK = () => process.env.ORG_FILES_DIR || (process.env.PHOTO_DIR ? path.join(process.env.PHOTO_DIR, "org-files") : "");
+const diskPath = (key) => path.join(DISK(), crypto.createHash("sha256").update(key).digest("hex") + ".gz");
+let swept = 0;
+function sweep() { // хугацаа нь дууссан файлыг цагт нэг удаа устгана
+  if (!DISK() || Date.now() - swept < 3600e3) return; swept = Date.now();
+  fs.promises.readdir(DISK()).then((names) => Promise.all(names.map(async (n) => {
+    const fp = path.join(DISK(), n); try { const st = await fs.promises.stat(fp); if (Date.now() - st.mtimeMs > ttl() * 1000) await fs.promises.unlink(fp); } catch (_) { }
+  }))).catch(() => { });
+}
 async function putBuf(key, buf) {
+  if (DISK()) {
+    try { await fs.promises.mkdir(DISK(), { recursive: true }); const fp = diskPath(key), tmp = fp + ".tmp"; await fs.promises.writeFile(tmp, zlib.gzipSync(buf)); await fs.promises.rename(tmp, fp); sweep(); return; }
+    catch (e) { console.warn("[org-materials] disk-д бичиж чадсангүй, Redis ашиглана:", e.message); }
+  }
   const c = await getClient();
   if (!c) return memSet(key, buf);
   await c.set(key, zlib.gzipSync(buf).toString("base64"), { EX: ttl() });
 }
 async function getBuf(key) {
-  const c = await getClient();
+  if (DISK()) { try { const fp = diskPath(key), st = await fs.promises.stat(fp); if (Date.now() - st.mtimeMs <= ttl() * 1000) return zlib.gunzipSync(await fs.promises.readFile(fp)); } catch (_) { } }
+  const c = await getClient(); // хуучин (disk-ээс өмнө хадгалсан) файл Redis-д байж болно
   if (!c) return memGet(key);
   const v = await c.get(key); return v ? zlib.gunzipSync(Buffer.from(v, "base64")) : null;
 }
 async function del(keys) {
+  if (DISK()) await Promise.all(keys.map((k) => fs.promises.unlink(diskPath(k)).catch(() => { })));
   const c = await getClient();
   if (!c) { keys.forEach(k => mem.delete(k)); return; }
   if (keys.length) await c.del(keys);
 }
 // TTL-ийг сунгах (шинэ файл нэмэхэд бүх материал хамт хадгалагдах хугацаатай байх)
 async function touch(psid, ids) {
+  if (DISK()) { const now = new Date(); await Promise.all(ids.map((id) => fs.promises.utimes(diskPath(K.file(psid, id)), now, now).catch(() => { }))); }
   const c = await getClient(); const keys = [K.files(psid), K.meta(psid), K.rej(psid), ...ids.map(id => K.file(psid, id))];
   if (!c) { keys.forEach(k => { const e = mem.get(k); if (e) e.exp = Date.now() + ttl() * 1000; }); return; }
   await Promise.all(keys.map(k => c.expire(k, ttl()).catch(() => { })));
@@ -126,9 +145,10 @@ const listFiles = async (psid) => getJSON(K.files(String(psid)), []);
 
 async function getFiles(psid) {
   const list = await listFiles(psid), out = [];
+  out.missing = [];
   for (const f of list) {
     const buf = await getBuf(K.file(String(psid), f.id));
-    if (buf) out.push({ ...f, buf }); else console.warn("[org-materials] файлын агуулга алга:", psid, f.name);
+    if (buf) out.push({ ...f, buf }); else { out.missing.push(f.name); console.warn("[org-materials] файлын агуулга алга:", psid, f.name); }
   }
   return out;
 }
