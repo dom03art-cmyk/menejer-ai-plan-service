@@ -52,6 +52,17 @@ async function notifyOwner(text) {
   } catch (e) { console.warn("[domart] эзэнд мэдэгдэх алдаа:", e.message); }
 }
 
+
+// ---- Dom Art Decor пэйжээр шууд илгээх (DOMART_PAGE_TOKEN тохируулсан бол Make-ийн илгээх модуль хэрэггүй) ----
+async function dmSend(psid, message) {
+  const token = process.env.DOMART_PAGE_TOKEN; if (!token) return false;
+  try {
+    const r = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message }) });
+    if (!r.ok) { console.warn("[domart] fb илгээж чадсангүй", r.status, (await r.text()).slice(0, 300)); return false; }
+    return true;
+  } catch (e) { console.warn("[domart] fb алдаа:", e.message); return false; }
+}
+
 // ---- Claude дуудлага (зураг хүлээн авах боломжтой) ----
 let anth = null;
 async function askClaude(messages) {
@@ -139,7 +150,9 @@ async function handle(body) {
   catch (e) {
     console.warn("[domart] Claude алдаа:", e.message);
     cur.pending = pend; await setS(psid, cur);
-    return { reply: "Түр хүлээгээрэй, удахгүй хариулъя 🙏" };
+    const wait = "Түр хүлээгээрэй, удахгүй хариулъя 🙏";
+    if (process.env.DOMART_PAGE_TOKEN && await dmSend(psid, { text: wait })) return { reply: "", sent: true };
+    return { reply: wait };
   }
 
   // Төлөв шинэчлэх
@@ -168,8 +181,16 @@ async function handle(body) {
   }
   await setS(psid, cur);
 
+  const items = media.slice(0, 4).map(([type, file]) => [type, `${BASE()}/domart/m/${file}`]);
+  if (process.env.DOMART_PAGE_TOKEN) {
+    // Render өөрөө илгээнэ; амжилттай бол Make-д юу ч буцаахгүй (давхар илгээхгүй)
+    let ok = true;
+    if (reply) ok = await dmSend(psid, { text: reply.slice(0, 1990) });
+    if (ok) for (const [type, url] of items) await dmSend(psid, { attachment: { type, payload: { url, is_reusable: true } } });
+    if (ok) return { reply: "", sent: true, stage: cur.stage };
+  }
   const res = { reply, stage: cur.stage };
-  media.slice(0, 4).forEach(([type, file], i) => { res[`m${i + 1}_type`] = type; res[`m${i + 1}_url`] = `${BASE()}/domart/m/${file}`; });
+  items.forEach(([type, url], i) => { res[`m${i + 1}_type`] = type; res[`m${i + 1}_url`] = url; });
   return res;
 }
 
@@ -198,15 +219,6 @@ router.get("/domart/orders", async (req, res) => {
   res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
 });
 
-// Түр оношлогоо: Менежер AI пэйжийн токен аль апптай холбоотойг харуулна (нууц мэдээлэл буцаахгүй)
-router.get("/domart/fbinfo", async (req, res) => {
-  const key = process.env.DOMART_ORDERS_KEY;
-  if (!key || req.query.k !== key) return res.status(401).type("text").send("unauthorized");
-  const t = process.env.FB_PAGE_TOKEN; if (!t) return res.json({ error: "no token" });
-  const g = (u) => fetch(`https://graph.facebook.com/v21.0/${u}${u.includes("?") ? "&" : "?"}access_token=${t}`).then((r) => r.json()).catch((e) => ({ error: e.message }));
-  const [me, apps] = await Promise.all([g("me?fields=id,name"), g("me/subscribed_apps")]);
-  res.json({ page: me, subscribed_apps: apps });
-});
 
 module.exports = router;
 module.exports._handle = handle;
