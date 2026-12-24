@@ -1,0 +1,198 @@
+// Dom Art Decor-ын Messenger ятгах бот (Менежер AI-аас бүрэн тусдаа).
+// Make: Dom Art Decor пэйжийн мессежийг POST /domart/chat руу дамжуулна → {reply, m1_type, m1_url, ...} хариуг Make өөрөө илгээнэ.
+// Захиалга: Redis-д хадгалагдана. Grok өдөр бүр GET /domart/orders?k=... -ээс уншина.
+// Энэ модуль plan-v2/org-v1-ийн төлөв, Redis түлхүүр, Facebook токенд хүрэхгүй (зөвхөн "domart:" түлхүүр).
+const express = require("express");
+const path = require("path");
+const { SYSTEM, CUTOFF } = require("./prompt");
+const router = express.Router();
+
+const MODEL = () => process.env.DOMART_MODEL || process.env.CLAUDE_WRITER_MODEL || "claude-sonnet-5";
+const DEBOUNCE_MS = Number(process.env.DOMART_DEBOUNCE_MS || 5000);
+const BASE = () => (process.env.PUBLIC_BASE_URL || "https://menejer-ai-plan-service.onrender.com").replace(/\/$/, "");
+const MEDIA = { real: [["image", "moon1.jpg"], ["image", "moon2.jpg"], ["video", "moon.mp4"]], hanger: [["image", "hanger.jpg"]] };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- хадгалалт (Redis эсвэл санах ой) ----
+let ready = null;
+const mem = new Map(), TTL = 30 * 86400;
+function client() {
+  if (!process.env.REDIS_URL) return Promise.resolve(null);
+  if (!ready) {
+    const { createClient } = require("redis");
+    const c = createClient({ url: process.env.REDIS_URL, socket: { connectTimeout: 10000, reconnectStrategy: (n) => Math.min(n * 500, 5000) } });
+    c.on("error", (e) => console.warn("[domart]", e.message));
+    ready = c.connect().then(() => c).catch((e) => { console.warn("[domart] Redis алга:", e.message); ready = null; return null; });
+  }
+  return ready;
+}
+async function getS(psid) { const c = await client(); const k = `domart:s:${psid}`; if (c) { const v = await c.get(k); return v ? JSON.parse(v) : null; } return mem.get(k) || null; }
+async function setS(psid, s) { const c = await client(); const k = `domart:s:${psid}`; if (c) await c.set(k, JSON.stringify(s), { EX: TTL }); else mem.set(k, s); }
+async function pushOrder(o) {
+  const c = await client();
+  if (c) { await c.lPush("domart:orders", JSON.stringify(o)); await c.lTrim("domart:orders", 0, 499); return; }
+  const a = mem.get("domart:orders") || []; a.unshift(o); mem.set("domart:orders", a.slice(0, 500));
+}
+async function listOrders() { const c = await client(); if (c) return (await c.lRange("domart:orders", 0, 499)).map((x) => JSON.parse(x)); return mem.get("domart:orders") || []; }
+async function nextNo() { const c = await client(); if (c) return c.incr("domart:orderno"); const n = (mem.get("domart:orderno") || 0) + 1; mem.set("domart:orderno", n); return n; }
+
+// ---- цаг (Улаанбаатар, UTC+8) ----
+function ubNow(d = new Date()) { const u = new Date(d.getTime() + 8 * 3600e3); return u; }
+function ubStr(d = new Date()) { const u = ubNow(d); return u.toISOString().slice(0, 16).replace("T", " "); }
+function beforeCutoff(d = new Date()) { const u = ubNow(d); const [h, m] = CUTOFF.split(":").map(Number); return u.getUTCHours() * 60 + u.getUTCMinutes() < h * 60 + (m || 0); }
+
+// ---- эзэнд мэдэгдэл (Менежер AI пэйжээр, админ руу; 24 цагийн хязгаартай) ----
+async function notifyOwner(text) {
+  console.log("[domart] эзэнд:", text.replace(/\d{8}/g, "********"));
+  const token = process.env.FB_PAGE_TOKEN, admin = process.env.ADMIN_PSID;
+  if (!token || !admin || process.env.DOMART_NOTIFY === "0") return;
+  try {
+    const r = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: admin }, messaging_type: "RESPONSE", message: { text: String(text).slice(0, 1900) } }) });
+    if (!r.ok) console.warn("[domart] эзэнд мэдэгдэж чадсангүй", r.status);
+  } catch (e) { console.warn("[domart] эзэнд мэдэгдэх алдаа:", e.message); }
+}
+
+// ---- Claude дуудлага (зураг хүлээн авах боломжтой) ----
+let anth = null;
+async function askClaude(messages) {
+  if (process.env.DOMART_MOCK === "1" || !process.env.ANTHROPIC_API_KEY) return require("./mock").respond(messages);
+  if (!anth) { const Anthropic = require("@anthropic-ai/sdk"); anth = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }); }
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const msg = await anth.messages.create({ model: MODEL(), max_tokens: 1200, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], messages });
+      return msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+    } catch (e) { last = e; const s = e.status || 0; if (s && s < 500 && s !== 429) break; await sleep(1500 * (i + 1)); }
+  }
+  throw last;
+}
+function parseOut(text) {
+  const t = String(text).replace(/```json|```/g, "");
+  const s = t.indexOf("{"), e = t.lastIndexOf("}");
+  if (s < 0 || e < s) throw new Error("JSON олдсонгүй");
+  return JSON.parse(t.slice(s, e + 1));
+}
+
+const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, region: "", notes: "" });
+const newState = () => ({ hist: [], order: emptyOrder(), sent: {}, stage: "new", saved: false, mids: [], pending: [], lastAt: 0, paused: false, owner_pending: false });
+
+function stateNote(s, name) {
+  return [
+    `Одоо: ${ubStr()} (УБ цаг). Өнөөдрийн хүргэлтэд орох хугацаа (${CUTOFF}) ${beforeCutoff() ? "хараахан өнгөрөөгүй" : "өнгөрсөн → маргаашийн хүргэлт"}.`,
+    `Хэрэглэгчийн Facebook нэр: ${name || "тодорхойгүй"}.`,
+    `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
+    `Одоогийн захиалгын мэдээлэл: ${JSON.stringify(s.order)}`,
+  ].join("\n");
+}
+
+function buildMessages(s, name, incoming) {
+  // Өмнөх яриа (сүүлийн 24 мөр) + шинэ мессеж(үүд)
+  const msgs = [];
+  for (const h of s.hist.slice(-24)) {
+    const role = h.r === "u" ? "user" : "assistant";
+    if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content[0].text += "\n" + h.t;
+    else msgs.push({ role, content: [{ type: "text", text: h.t }] });
+  }
+  if (msgs.length && msgs[0].role === "assistant") msgs.unshift({ role: "user", content: [{ type: "text", text: "(яриа эхэлсэн)" }] });
+  const content = [{ type: "text", text: `[СИСТЕМИЙН ТӨЛӨВ]\n${stateNote(s, name)}\n\n[ХЭРЭГЛЭГЧИЙН ШИНЭ МЕССЕЖ]\n${incoming.texts.join("\n") || "(текстгүй)"}` }];
+  for (const url of incoming.images.slice(0, 3)) content.push({ type: "image", source: { type: "url", url } });
+  if (msgs.length && msgs[msgs.length - 1].role === "user") { msgs[msgs.length - 1].content.push(...content); }
+  else msgs.push({ role: "user", content });
+  return msgs;
+}
+
+function orderSummary(o, s) {
+  return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[o.order.phone, o.order.phone2].filter(Boolean).join(", ") || "-"}`,
+    o.order.region ? `Орон нутаг: ${o.order.region} (урьдчилсан төлбөр — эзэн шалгана)` : `Хаяг: ${[o.order.district, o.order.address].filter(Boolean).join(", ") || "-"}${o.order.entrance_code ? `, орцны код: ${o.order.entrance_code}` : ""}`,
+    `Тоо: ${o.order.qty || 1} ш · MOON DECOR 60x60, 150 000₮`, o.order.notes ? `Тэмдэглэл: ${o.order.notes}` : "", `Эх сурвалж: ${o.source}`].filter(Boolean).join("\n");
+}
+
+async function handle(body) {
+  const psid = String(body.psid || "").trim();
+  if (!psid) return { reply: "" };
+  const s = (await getS(psid)) || newState();
+  const mid = body.mid ? String(body.mid) : "";
+  if (mid && s.mids.includes(mid)) return { reply: "", skipped: "duplicate" };
+  if (mid) s.mids = [...s.mids, mid].slice(-30);
+  const text = String(body.text || "").trim();
+  const images = (Array.isArray(body.attachments) ? body.attachments : []).filter((a) => a && a.url && (!a.type || a.type === "image")).map((a) => a.url);
+  if (!text && !images.length) { await setS(psid, s); return { reply: "" }; }
+  const at = Date.now();
+  s.pending.push({ t: text, imgs: images, at }); s.lastAt = at;
+  await setS(psid, s);
+  if (s.paused) return { reply: "", skipped: "paused" };
+
+  // Хэдэн мессежийг дараалан бичвэл сүүлчийнхийг нь хүлээгээд нэг хариу өгнө
+  await sleep(DEBOUNCE_MS);
+  const cur = (await getS(psid)) || s;
+  if (cur.lastAt !== at) return { reply: "", skipped: "merged" };
+  const pend = cur.pending; cur.pending = [];
+  const incoming = { texts: pend.map((p) => p.t).filter(Boolean), images: pend.flatMap((p) => p.imgs) };
+
+  let out;
+  try { out = parseOut(await askClaude(buildMessages(cur, body.name, incoming))); }
+  catch (e) {
+    console.warn("[domart] Claude алдаа:", e.message);
+    cur.pending = pend; await setS(psid, cur);
+    return { reply: "Түр хүлээгээрэй, удахгүй хариулъя 🙏" };
+  }
+
+  // Төлөв шинэчлэх
+  const userLine = [incoming.texts.join("\n"), incoming.images.length ? `[${incoming.images.length} зураг илгээсэн]` : ""].filter(Boolean).join(" ");
+  cur.hist.push({ r: "u", t: userLine });
+  const reply = String(out.reply || "").trim();
+  if (reply) cur.hist.push({ r: "a", t: reply });
+  cur.hist = cur.hist.slice(-40);
+  if (out.order && typeof out.order === "object") cur.order = { ...emptyOrder(), ...cur.order, ...Object.fromEntries(Object.entries(out.order).filter(([, v]) => v !== "" && v != null)) };
+  if (out.stage) cur.stage = String(out.stage);
+
+  const media = [];
+  for (const k of Array.isArray(out.media) ? out.media : []) {
+    if (!MEDIA[k] || cur.sent[k]) continue;
+    cur.sent[k] = true; media.push(...MEDIA[k]);
+  }
+
+  if (out.order_complete && !cur.saved && (cur.order.phone || cur.order.phone2)) {
+    const o = { no: await nextNo(), created: ubStr(), psid, name: body.name || "", source: body.source === "comment" ? "комент (Make)" : "чат (Make)", order: cur.order, regional: !!cur.order.region };
+    await pushOrder(o); cur.saved = true;
+    await notifyOwner(`🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
+  }
+  if (out.need_owner) {
+    cur.owner_pending = true;
+    await notifyOwner(`🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${body.name || psid}\nШалтгаан: ${out.owner_note || "-"}\nСүүлийн мессеж: ${userLine.slice(0, 300)}`);
+  }
+  await setS(psid, cur);
+
+  const res = { reply, stage: cur.stage };
+  media.slice(0, 4).forEach(([type, file], i) => { res[`m${i + 1}_type`] = type; res[`m${i + 1}_url`] = `${BASE()}/domart/m/${file}`; });
+  return res;
+}
+
+router.use("/domart/m", express.static(path.join(__dirname, "media"), { maxAge: "7d", fallthrough: false }));
+
+router.post("/domart/chat", async (req, res) => {
+  try { res.json(await handle(req.body || {})); }
+  catch (e) { console.error("[domart] chat:", e.message); res.json({ reply: "" }); }
+});
+
+// Эзэн тодорхой хэрэглэгчид ботыг түр зогсоох/асаах: {psid, paused:true|false}
+router.post("/domart/pause", async (req, res) => {
+  const psid = String((req.body || {}).psid || ""); if (!psid) return res.status(400).json({ error: "psid" });
+  const s = (await getS(psid)) || newState(); s.paused = !!req.body.paused; if (!s.paused) s.owner_pending = false; await setS(psid, s); res.json({ ok: true, paused: s.paused });
+});
+
+// Grok өдөр бүр уншина: GET /domart/orders?k=<DOMART_ORDERS_KEY>&hours=36
+router.get("/domart/orders", async (req, res) => {
+  const key = process.env.DOMART_ORDERS_KEY;
+  if (!key || req.query.k !== key) return res.status(401).type("text").send("unauthorized");
+  const hours = Math.min(24 * 14, Number(req.query.hours) || 36);
+  const since = Date.now() - hours * 3600e3;
+  const all = (await listOrders()).filter((o) => Date.parse(o.created.replace(" ", "T") + ":00+08:00") >= since).reverse();
+  if (req.query.format === "json") return res.json({ now: ubStr(), hours, orders: all });
+  const body = all.length ? all.map((o) => orderSummary(o)).join("\n\n") : "Шинэ захиалга алга.";
+  res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
+});
+
+module.exports = router;
+module.exports._handle = handle;
+module.exports._ub = { ubStr, beforeCutoff };
