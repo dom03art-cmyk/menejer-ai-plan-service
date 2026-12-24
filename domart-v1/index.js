@@ -198,6 +198,16 @@ router.get("/domart/orders", async (req, res) => {
   res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
 });
 
+// Түр оношлогоо: Менежер AI пэйжийн токен аль апптай холбоотойг харуулна (нууц мэдээлэл буцаахгүй)
+router.get("/domart/fbinfo", async (req, res) => {
+  const key = process.env.DOMART_ORDERS_KEY;
+  if (!key || req.query.k !== key) return res.status(401).type("text").send("unauthorized");
+  const t = process.env.FB_PAGE_TOKEN; if (!t) return res.json({ error: "no token" });
+  const g = (u) => fetch(`https://graph.facebook.com/v21.0/${u}${u.includes("?") ? "&" : "?"}access_token=${t}`).then((r) => r.json()).catch((e) => ({ error: e.message }));
+  const [me, apps] = await Promise.all([g("me?fields=id,name"), g("me/subscribed_apps")]);
+  res.json({ page: me, subscribed_apps: apps });
+});
+
 module.exports = router;
 module.exports._handle = handle;
 module.exports._ub = { ubStr, beforeCutoff };
