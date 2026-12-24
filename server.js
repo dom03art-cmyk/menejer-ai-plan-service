@@ -13,7 +13,7 @@ app.use(express.json({ limit: "30mb" }));
 // "Headers" хэсэгт x-api-key нэмнэ.
 const REQUIRED_API_KEY = process.env.API_KEY;
 app.use((req, res, next) => {
-    if (req.path === "/health" || req.path === "/jobs-status" || req.path.startsWith("/u/") || req.path.startsWith("/guide") || req.path === "/privacy" || req.path === "/data-deletion" || (req.path.startsWith("/qpay/") && req.path !== "/qpay/invoice")) return next(); // захиалагчийн файл илгээх хуудас (өөрийн токентой)
+    if (req.path === "/health" || req.path === "/jobs-status" || req.path.startsWith("/u/") || req.path.startsWith("/domart/m/") || req.path === "/domart/orders" || req.path.startsWith("/guide") || req.path === "/privacy" || req.path === "/data-deletion" || (req.path.startsWith("/qpay/") && req.path !== "/qpay/invoice")) return next(); // захиалагчийн файл илгээх хуудас (өөрийн токентой)
     if (!REQUIRED_API_KEY) return next(); // орчны хувьсагч тохируулаагүй бол шалгалтгүй (dev)
           const provided = req.header("x-api-key");
     if (provided !== REQUIRED_API_KEY) {
@@ -115,6 +115,7 @@ app.use(require("./plan-v2"));
 try { app.use(require("./marketing-v1")); } catch (e) { console.error("[marketing-v1] ачаалж чадсангүй:", e.message); }
 try { app.use(require("./org-v1")); } catch (e) { console.error("[org-v1] ачаалж чадсангүй:", e.message); }
 try { app.use(require("./tender-v1")); } catch (e) { console.error("[tender-v1] ачаалж чадсангүй:", e.message); }
+try { app.use(require("./domart-v1")); } catch (e) { console.error("[domart-v1] ачаалж чадсангүй:", e.message); }
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
