@@ -114,8 +114,13 @@ async function handle(body) {
   const mid = body.mid ? String(body.mid) : "";
   if (mid && s.mids.includes(mid)) return { reply: "", skipped: "duplicate" };
   if (mid) s.mids = [...s.mids, mid].slice(-30);
-  const text = String(body.text || "").trim();
-  const images = (Array.isArray(body.attachments) ? body.attachments : []).filter((a) => a && a.url && (!a.type || a.type === "image")).map((a) => a.url);
+  // Make текстийг encodeURL-ээр (t, img) илгээнэ — JSON эвдрэхээс сэргийлнэ
+  const dec = (v) => { try { return decodeURIComponent(String(v || "")); } catch (_) { return String(v || ""); } };
+  const text = String(body.t != null ? dec(body.t) : (body.text || "")).trim();
+  const images = [
+    ...(Array.isArray(body.attachments) ? body.attachments : []).filter((a) => a && a.url && (!a.type || a.type === "image")).map((a) => a.url),
+    ...dec(body.img).split(/\s+/).filter((u) => /^https?:\/\//.test(u)),
+  ];
   if (!text && !images.length) { await setS(psid, s); return { reply: "" }; }
   const at = Date.now();
   s.pending.push({ t: text, imgs: images, at }); s.lastAt = at;
