@@ -191,7 +191,7 @@ async function handle(body) {
   }
   if (out.need_owner) {
     cur.owner_pending = true;
-    await notifyOwner(`🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${body.name || psid}\nШалтгаан: ${out.owner_note || "-"}\nСүүлийн мессеж: ${userLine.slice(0, 300)}`);
+    await notifyOwner(`🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${body.name || psid}\nШалтгаан: ${out.owner_note || "-"}\nУтас: ${cur.order.phone || "өгөөгүй"}\nСүүлийн мессеж: ${userLine.slice(0, 300)}`);
   }
   await setS(psid, cur);
 
@@ -253,7 +253,7 @@ const poller = POLL.make({
       if (!x.test) await pushOrder(o);
       s.saved = true; await notifyOwner(`${tag}🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
     }
-    if (out.need_owner) { s.owner_pending = true; await notifyOwner(`${tag}🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${x.name || x.psid}\nШалтгаан: ${out.owner_note || "-"}\nСүүлийн мессеж: ${x.line.slice(0, 300)}`); }
+    if (out.need_owner) { s.owner_pending = true; await notifyOwner(`${tag}🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${x.name || x.psid}\nШалтгаан: ${out.owner_note || "-"}\nУтас: ${s.order.phone || "өгөөгүй"}\nСүүлийн мессеж: ${x.line.slice(0, 300)}`); }
   },
 });
 poller.start();
