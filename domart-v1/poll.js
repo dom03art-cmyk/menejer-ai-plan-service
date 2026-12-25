@@ -80,6 +80,29 @@ const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх 
 
 const SIZE_TEXT = "Манайх зөвхөн 60×60 см хэмжээтэй үйлдвэрлэдэг 🙏";
 
+// Шинэ мессежийн ҮГЭЭР хэмжээний асуултыг ялгана (өмнөх ярианаас болж AI андуурахаас сэргийлнэ): "big" | "size" | ""
+function sizeKind(text) {
+  const t = String(text || "").toLowerCase(), cm = [];
+  for (const m of t.matchAll(/(?<![\d.,])(\d{2,3})\s*[*x×х]\s*(\d{2,3})(?!\d)/gu)) cm.push(Math.max(+m[1], +m[2]));
+  for (const m of t.matchAll(/(?<![\d.,])(\d{2,3})\s*(?:см|cm|sm)(?!\p{L})/gu)) cm.push(+m[1]);
+  for (const m of t.matchAll(/(?<![\d.,])(\d(?:[.,]\d{1,2})?)\s*(?:м|m|метр\p{L}*|metr\p{L}*|meter\p{L}*)(?!\p{L})/gu)) cm.push(parseFloat(m[1].replace(",", ".")) * 100);
+  const other = cm.filter((n) => n !== 60);
+  if (other.length) return Math.max(...other) >= 150 ? "big" : "size";
+  if (/(?<!\p{L})(том|tom)(?!\p{L}*(ъё|yo))/u.test(t)) return "big";
+  if (/(?<!\p{L})(өөр|өөх|oor|uur|ondoo|öör)\s+(хэ|he|khe)\p{L}*[мжmj]/u.test(t)) return "size";
+  return "";
+}
+function fixSize(out, text) {
+  // Захиалгын мэдээлэл (утас, хаяг) бичсэн мессежийг хэмжээний асуулт гэж үзэхгүй
+  if (out.order_complete || /(?<!\d)\d{4}[\s-]?\d{4}(?!\d)|хороо|байр\s*\d|\d\s*(-?р)?\s*байр|тоот|орц|дүүрэг|horoo|toot/iu.test(String(text || ""))) return out;
+  const k = sizeKind(text);
+  if (k === "size") {
+    if (out.big_inquiry === true || !/60\s*[×x*х]\s*60/iu.test(String(out.reply || ""))) out.size_inquiry = true;
+    out.big_inquiry = false;
+  } else if (k === "big" && out.size_inquiry === true) { out.big_inquiry = true; out.size_inquiry = false; }
+  return out;
+}
+
 // D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
 function make(D) {
   const tries = new Map();
@@ -111,7 +134,9 @@ function make(D) {
     if (!nl) return again("дахин шалгаж чадсангүй");
     if (nl.id !== d.last.id) return nl.page ? "хүн түрүүлж хариулсан" : again("нэмж бичсэн");
 
-    if (out.size_inquiry === true && out.big_inquiry !== true) { out.reply = SIZE_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
+    const said = d.incoming.texts.join("\n");
+    fixSize(out, said);
+    if (out.size_inquiry === true && out.big_inquiry !== true) { out.reply = SIZE_TEXT + (/утас|дугаар|utas|dugaar/i.test(said) ? "\nУтас: 99994691" : ""); if (Array.isArray(out.media)) out.media = out.media.filter((k) => k !== "big"); out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     if (out.big_inquiry === true) { out.reply = BIG_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
     s.botMids = s.botMids || [];
@@ -157,4 +182,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
