@@ -78,6 +78,8 @@ function askPhone(reply, out, order, hist) {
 // Том сарны бүх асуултад өгөх тогтсон хариу (эзний баталсан текст)
 const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх бол утасны дугаараа үлдээнэ үү. Эсвэл 99994691 дугаараас тодруулж асуугаарай 🙏";
 
+const SIZE_TEXT = "Манайх зөвхөн 60×60 см хэмжээтэй үйлдвэрлэдэг 🙏";
+
 // D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
 function make(D) {
   const tries = new Map();
@@ -109,6 +111,7 @@ function make(D) {
     if (!nl) return again("дахин шалгаж чадсангүй");
     if (nl.id !== d.last.id) return nl.page ? "хүн түрүүлж хариулсан" : again("нэмж бичсэн");
 
+    if (out.size_inquiry === true && out.big_inquiry !== true) { out.reply = SIZE_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     if (out.big_inquiry === true) { out.reply = BIG_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
     s.botMids = s.botMids || [];
@@ -154,4 +157,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { BIG_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
