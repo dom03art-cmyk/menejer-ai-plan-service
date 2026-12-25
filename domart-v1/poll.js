@@ -86,15 +86,20 @@ const remindAt = (now) => now + REMIND_MS; // 24/7
 // "Бараагаа хүлээж аваад төлнө" гэдгийг хэрэглэгчид бичихгүй (эзний шийдвэр)
 const PAY = /[, \t]*(?:бөгөөд|ба|мөн)?\s*(?:та\s+)?(?:бараагаа|барааг)?\s*хүлээж\s+(?:авч|аваад|авахдаа)\s*(?:л\s+)?төл\p{L}*(?:\s+(?:шүү|болно))?/giu;
 const noPay = (t) => String(t).replace(PAY, "").replace(/(^|\n)[ \t.,]+/g, "$1").replace(/[ \t]+([.,!])/g, "$1").replace(/([.!?])\s*[.,]+/g, "$1").trim();
+const DOOR = /тоот|(?<!\d)\d{1,4}[а-яa-z]?\s*[-–]\s*\d{1,4}(?![\d-])/iu;
+// Хотхон, хорооллын нэр бичсэн үү: "River Garden 116-12 тоот", "Happy Residence 879-607"
+const named = (a) => !/гудамж|хашаа/iu.test(a) && !PLACE.test(a) && String(a).replace(/(?<!\p{L})(дүүрэг|хороо\p{L}*|байр\p{L}*|орц\p{L}*|давхар\p{L}*|тоот\p{L}*|код\p{L}*|тодорхойгүй|дугаар|блок|бзд|сбд|худ|схд|бгд|чд|нд|р|ын|ийн|ны)(?!\p{L})/giu, " ").match(/\p{L}{3,}/u) !== null;
 function missing(o) {
   const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
   if (!String(o.region || "").trim()) {
     if (!/\p{L}{2}|\d/u.test(String(o.address || ""))) m.push(String(o.district || "").trim() ? "хороо, байр, орц, давхар, тоот" : "дүүрэг, хороо, байр, орц, давхар, тоот");
-    else if (/байр|хотхон|хороолол/iu.test(o.address) && !PLACE.test(o.address)) {
+    else if (named(o.address)) { if (!DOOR.test(o.address)) m.push("байр, тоот"); } // хотхоны нэр + тоот хангалттай, байршлыг Sell Bot олно
+    else if (!PLACE.test(o.address)) {
+      if (!/байр|гудамж|хашаа/iu.test(o.address)) m.push("байр");
       if (!String(o.district || "").trim() && !/хотхон|хороолол/iu.test(o.address)) m.push("дүүрэг");
       if (!/хороо(?!л)/iu.test(o.address)) m.push("хороо");
-      if (!/орц/iu.test(o.address)) m.push("орц");
-      if (!/тоот|(?<!\d)\d{1,4}\s*[-–]\s*\d{1,4}(?![\d-])/iu.test(o.address)) m.push("тоот");
+      if (!/орц|гудамж|хашаа/iu.test(o.address)) m.push("орц");
+      if (!DOOR.test(o.address)) m.push("тоот");
     }
   }
   if (!ph) m.push("8 оронтой утасны дугаар");
@@ -254,4 +259,4 @@ function make(D) {
   }
   return { start, tick, one, remindOne };
 }
-module.exports = { noPay, remindAt, remindText, missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { named, noPay, remindAt, remindText, missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };

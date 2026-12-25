@@ -305,7 +305,7 @@ const poller = POLL.make({
     if (bank) { const mid = await dmSend(x.psid, { text: bank }); if (typeof mid === "string") s.botMids.push(mid); if (!mid) await notifyOwner(`🌙 Dom Art — ${x.name || "хэрэглэгч"}-д данс илгээж чадсангүй. Та өөрөө илгээнэ үү.`); }
     const tag = x.test ? "[ТУРШИЛТ] " : "";
     if (out.order_complete && !s.saved && (s.order.phone || s.order.phone2)) {
-      const o = { no: x.test ? "T" : await nextNo(), created: ubStr(), delivery: deliveryDay(), psid: x.psid, name: x.name, source: "чат (бот)", order: s.order, regional: !!s.order.region, test: !!x.test };
+      const o = { no: x.test ? "T" : await nextNo(), created: ubStr(), delivery: deliveryDay(), psid: x.psid, name: x.name, source: s.source === "comment" ? "коммент → чат (бот)" : "чат (бот)", order: s.order, regional: !!s.order.region, test: !!x.test };
       if (!x.test) await pushOrder(o);
       s.orderNo = o.no; s.saved = true; await notifyOwner(`${tag}🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
     }
@@ -314,6 +314,17 @@ const poller = POLL.make({
   },
 });
 poller.start();
+// ---- коммент (comments.js) ----
+async function gpost(pathq, body) {
+  const r = await fetch(`https://graph.facebook.com/v21.0/${pathq}?access_token=${process.env.DOMART_PAGE_TOKEN}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) { const e = j.error || {}; throw new Error(`${e.code || r.status}/${e.error_subcode || "-"} ${e.message || "алдаа"}`); }
+  return j;
+}
+require("./comments").make({
+  graph: POLL.graph, post: gpost, getS, setS, newState, notify: notifyOwner, owner: OWNER_DM,
+  lock: async (id) => { const c = await client(); if (c) return !!(await c.set(`domart:lock:${id}`, "1", { NX: true, EX: 7 * 86400 })); if (locks.has(id)) return false; locks.set(id, 1); return true; },
+}).start();
 
 module.exports = router;
 module.exports._handle = handle;
