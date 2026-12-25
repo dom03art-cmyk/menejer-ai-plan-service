@@ -53,7 +53,7 @@ function decide(t, s, now, md, code) {
 // "Захиалах бол утас, хаягаа бичээрэй" гэдгийг дараалсан хоёр хариунд давтахгүй
 const CTA = /\s*Захиалах бол[^.!?\n]*бичээрэй[^\p{L}\n]*$/iu;
 function trimCta(reply, hist) {
-  reply = reply.replace(/\s*\[[^\]\n]*(зураг|бичлэг|стикер)[^\]\n]*\]/giu, "").trim(); // дотоод тэмдэглэгээ хэрэглэгчид харагдахгүй
+  reply = reply.replace(/\s*\[[^\]\n]*(зураг|бичлэг|стикер|данс)[^\]\n]*\]/giu, "").trim(); // дотоод тэмдэглэгээ хэрэглэгчид харагдахгүй
   const prev = [...(hist || [])].reverse().find((h) => h.r === "a" && !/^\[зураг/.test(h.t));
   if (!prev || !/Захиалах бол[^.!?\n]*бичээрэй/i.test(prev.t)) return reply;
   return reply.replace(CTA, "").trim() || reply;

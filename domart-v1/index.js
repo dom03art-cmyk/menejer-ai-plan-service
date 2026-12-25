@@ -98,7 +98,7 @@ function stateNote(s, name) {
   return [
     `Одоо: ${ubStr()} (УБ цаг). Өнөөдрийн хүргэлтэд орох хугацаа (${CUTOFF}) ${beforeCutoff() ? "хараахан өнгөрөөгүй" : "өнгөрсөн → маргаашийн хүргэлт"}.`,
     `Хэрэглэгчийн Facebook нэр: ${name || "тодорхойгүй"}.`,
-    `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; том сарны зураг илгээсэн=${s.sent.big ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
+    `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; том сарны зураг илгээсэн=${s.sent.big ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; данс автоматаар илгээнэ=${bankOn() ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
     `Одоогийн захиалгын мэдээлэл: ${JSON.stringify(s.order)}`,
     "Өмнөх яриаг эзэн эсвэл өөр ажилтан бичсэн байж болно. Ярианд захиалга аль хэдийн бүртгэгдсэн, баталгаажсан бол дахин захиалга бүү бүртгэ (order_complete=false).",
   ].join("\n");
@@ -108,6 +108,7 @@ function buildMessages(s, name, incoming) {
   // Өмнөх яриа (сүүлийн 24 мөр) + шинэ мессеж(үүд)
   const msgs = [];
   for (const h of s.hist.slice(-24)) {
+    if (h.r === "a" && h.t.startsWith(BANK_TAG)) h.t = "[дансны мэдээлэл илгээсэн]";
     const role = h.r === "u" ? "user" : "assistant";
     // Өмнөх хариуг JSON хэлбэрээр өгнө: энгийн текстээр өгвөл загвар түүнийг дуурайж JSON-оо орхидог
     if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content[0].text += "\n" + h.t;
@@ -124,6 +125,14 @@ function buildMessages(s, name, incoming) {
 
 // Өөр өнгөөр будуулах захиалга: +20 000₮, урьдчилсан төлбөртэй
 const tinted = (order) => { const c = String((order || {}).color || "").trim(); return c && !/^бэлэн/i.test(c) ? c : ""; };
+// Урьдчилсан төлбөртэй захиалгад дансны мэдээлэл: дугаар зөвхөн Render-ийн DOMART_BANK_INFO-д байна, AI харахгүй, бичихгүй
+const BANK_TAG = "💳 Төлбөрийн мэдээлэл";
+const bankOn = () => !!(process.env.DOMART_BANK_INFO || "").trim();
+function bankText(order) {
+  if (!bankOn() || !(tinted(order) || order.region) || !(order.phone || order.phone2)) return "";
+  const sum = (150000 + (tinted(order) ? 20000 : 0)) * Math.max(1, Math.floor(Number(order.qty)) || 1);
+  return `${BANK_TAG}\nТөлөх дүн: ${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮\n${process.env.DOMART_BANK_INFO.trim().replace(/\\n/g, "\n")}\nГүйлгээний утга: ${order.phone || order.phone2}\n\nШилжүүлснийхээ дараа баримтаа энд илгээгээрэй 🙏`;
+}
 function orderSummary(o, s) {
   const color = tinted(o.order);
   return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[o.order.phone, o.order.phone2].filter(Boolean).join(", ") || "-"}`,
@@ -247,6 +256,8 @@ const poller = POLL.make({
   apply: async (s, out, x) => {
     if (out.order && typeof out.order === "object") s.order = { ...emptyOrder(), ...s.order, ...Object.fromEntries(Object.entries(out.order).filter(([, v]) => v !== "" && v != null)) };
     if (out.stage) s.stage = String(out.stage);
+    const bank = out.send_bank === true ? bankText(s.order) : "";
+    if (bank) { const mid = await dmSend(x.psid, { text: bank }); if (typeof mid === "string") s.botMids.push(mid); if (!mid) await notifyOwner(`🌙 Dom Art — ${x.name || "хэрэглэгч"}-д данс илгээж чадсангүй. Та өөрөө илгээнэ үү.`); }
     const tag = x.test ? "[ТУРШИЛТ] " : "";
     if (out.order_complete && !s.saved && (s.order.phone || s.order.phone2)) {
       const o = { no: x.test ? "T" : await nextNo(), created: ubStr(), psid: x.psid, name: x.name, source: "чат (бот)", order: s.order, regional: !!s.order.region, test: !!x.test };
@@ -260,4 +271,5 @@ poller.start();
 
 module.exports = router;
 module.exports._handle = handle;
+module.exports._bank = { bankText, buildMessages, newState };
 module.exports._ub = { ubStr, beforeCutoff };
