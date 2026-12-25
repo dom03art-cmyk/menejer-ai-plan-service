@@ -8,7 +8,7 @@ const EVERY = () => Math.max(15, Number(process.env.DOMART_POLL_SEC) || 25) * 10
 const QUIET_MS = 8000;             // хэрэглэгч бичиж дуустал хүлээнэ
 const FRESH_MS = 30 * 60e3;        // үүнээс хуучин мессежид хариулахгүй
 const HUMAN_MS = 15 * 60e3;        // эзэн/Grok саяхан гараар бичсэн бол...
-const HUMAN_WAIT_MS = 3 * 60e3;    // ...эхлээд түүнийг хариулахыг хүлээнэ
+const HUMAN_WAIT_MS = 0;           // админыг хүлээхгүй, шууд хариулна (эзний шийдвэр)
 const MEDIA_MS = 24 * 3600e3;      // зөвхөн сүүлийн 24 цагт илгээсэн зургийг "саяхан илгээсэн" гэж үзнэ
 const MAX_TRY = 3;
 const FIELDS = "id,updated_time,participants,messages.limit(24){id,created_time,from,message,sticker,attachments{mime_type,image_data}}";
