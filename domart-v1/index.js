@@ -42,6 +42,8 @@ function ubNow(d = new Date()) { const u = new Date(d.getTime() + 8 * 3600e3); r
 function ubStr(d = new Date()) { const u = ubNow(d); return u.toISOString().slice(0, 16).replace("T", " "); }
 function beforeCutoff(d = new Date()) { const u = ubNow(d); const [h, m] = CUTOFF.split(":").map(Number); return u.getUTCHours() * 60 + u.getUTCMinutes() < h * 60 + (m || 0); }
 
+const deliveryDay = (d = new Date()) => { const u = ubNow(beforeCutoff(d) ? d : new Date(d.getTime() + 86400e3)); return `${u.getUTCMonth() + 1}/${u.getUTCDate()}`; };
+
 // ---- эзэнд мэдэгдэл (Менежер AI пэйжээр, админ руу; 24 цагийн хязгаартай) ----
 const OWNER_DM = () => process.env.DOMART_OWNER_PSID || "7395596700526249"; // эзний Dom Art пэйж дээрх чат
 async function notifyOwner(text) {
@@ -95,7 +97,7 @@ function parseOut(text) {
   return JSON.parse(t.slice(s, e + 1));
 }
 
-const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, color: "", region: "", notes: "" });
+const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, color: "", region: "", missing: "", notes: "" });
 const newState = () => ({ hist: [], order: emptyOrder(), sent: {}, stage: "new", saved: false, mids: [], pending: [], lastAt: 0, paused: false, owner_pending: false });
 
 function stateNote(s, name) {
@@ -139,10 +141,15 @@ function bankText(order) {
 }
 function orderSummary(o, s) {
   const color = tinted(o.order);
-  return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[o.order.phone, o.order.phone2].filter(Boolean).join(", ") || "-"}`,
-    o.order.region ? `Орон нутаг: ${o.order.region} (урьдчилсан төлбөр — эзэн шалгана)` : `Хаяг: ${[o.order.district, o.order.address].filter(Boolean).join(", ") || "-"}${o.order.entrance_code ? `, орцны код: ${o.order.entrance_code}` : ""}`,
-    `Тоо: ${o.order.qty || 1} ш · MOON DECOR 60x60, ${color ? "170 000₮ (өнгөтэй)" : "150 000₮"}`,
-    color ? `ӨНГӨ: ${color}\n⚠️ Урьдчилсан төлбөртэй, 2 хоногт бэлэн болно. Эзэн төлбөр орсныг баталтал хүргэлтэд бүү өг.` : "", o.order.prepay && !color && !o.order.region ? "⚠️ Дансаар шилжүүлнэ гэсэн (манай данс авсан). Төлбөр орсон эсэхийг админаас лавлаж байж хүргэлтийн төлбөрийг тогтоо, давхар бүү авхуул." : "", o.order.notes ? `Тэмдэглэл: ${o.order.notes}` : "", `Эх сурвалж: ${o.source}`].filter(Boolean).join("\n");
+  const x = o.order, prepaid = color || x.region;
+  const addr = x.region ? `${x.region} (орон нутаг, унаанд тавина)` : [[x.district, x.address].filter(Boolean).join(" "), x.entrance_code ? `орцны код ${x.entrance_code}` : ""].filter(Boolean).join(", ");
+  const sum = (color ? 170000 : 150000) * Math.max(1, Math.floor(Number(x.qty)) || 1), won = `${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮`;
+  return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[x.phone, x.phone2].filter(Boolean).join(", ") || "-"}`,
+    `Хаяг: ${addr || "-"}`, `Дутуу: ${x.missing && !/^байхгүй/i.test(x.missing) ? x.missing : "байхгүй"}`,
+    `Бүтээгдэхүүн: MOON DECOR 60x60, ${x.qty || 1} ш${color ? `, ӨНГӨ: ${color} (2 хоногт бэлэн)` : ""}`,
+    prepaid ? `Төлбөр: ${won} урьдчилж. ⚠️ Төлбөр орсныг эзэн баталтал хүргэлтэд бүү өг. Баталсны дараа 0₮ хураалгана.`
+      : x.prepay ? `Төлбөр: ${won}. ⚠️ Манай данс авсан: шилжүүлсэн эсэхийг админаас лавла, орсон бол 0₮ хураалгана.` : `Төлбөр: хүргэлтээр ${won} хураалгана`,
+    prepaid ? "" : `Хүргэлт: ${o.delivery || "-"}`, x.notes ? `Тэмдэглэл: ${x.notes}` : "", `Хаанаас: ${o.source}`].filter(Boolean).join("\n");
 }
 
 async function handle(body) {
@@ -198,7 +205,7 @@ async function handle(body) {
   }
 
   if (out.order_complete && !cur.saved && (cur.order.phone || cur.order.phone2)) {
-    const o = { no: await nextNo(), created: ubStr(), psid, name: body.name || "", source: body.source === "comment" ? "комент (Make)" : "чат (Make)", order: cur.order, regional: !!cur.order.region };
+    const o = { no: await nextNo(), created: ubStr(), delivery: deliveryDay(), psid, name: body.name || "", source: body.source === "comment" ? "комент (Make)" : "чат (Make)", order: cur.order, regional: !!cur.order.region };
     await pushOrder(o); cur.saved = true;
     await notifyOwner(`🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
   }
@@ -242,7 +249,7 @@ router.get("/domart/orders", async (req, res) => {
   const hours = Math.min(24 * 14, Number(req.query.hours) || 36);
   const since = Date.now() - hours * 3600e3;
   const all = (await listOrders()).filter((o) => !o.test && Date.parse(o.created.replace(" ", "T") + ":00+08:00") >= since).reverse();
-  for (const o of all) { const st = await getS(o.psid).catch(() => null); if (st && st.order && st.order.prepay) o.order.prepay = true; } // захиалга өгсний дараа данс авсан байж болно
+  for (const o of all) { const st = await getS(o.psid).catch(() => null); if (st && st.order && st.orderNo === o.no) o.order = st.order; else if (st && st.order && st.order.prepay) o.order.prepay = true; } // захиалга өгсний дараа данс авсан байж болно
   if (req.query.format === "json") return res.json({ now: ubStr(), hours, orders: all });
   const body = all.length ? all.map((o) => orderSummary(o)).join("\n\n") : "Шинэ захиалга алга.";
   res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
@@ -259,16 +266,19 @@ const poller = POLL.make({
   lock: async (mid) => { const c = await client(); if (c) return !!(await c.set(`domart:lock:${mid}`, "1", { NX: true, EX: 86400 })); if (locks.has(mid)) return false; locks.set(mid, 1); return true; },
   unlock: async (mid) => { const c = await client(); if (c) await c.del(`domart:lock:${mid}`); else locks.delete(mid); },
   apply: async (s, out, x) => {
+    const was = s.saved ? JSON.stringify([s.order.phone, s.order.phone2, s.order.district, s.order.address, s.order.entrance_code, s.order.region]) : "";
     if (out.order && typeof out.order === "object") s.order = { ...emptyOrder(), ...s.order, ...Object.fromEntries(Object.entries(out.order).filter(([, v]) => v !== "" && v != null)) };
     if (out.stage) s.stage = String(out.stage);
+    if (was && was !== JSON.stringify([s.order.phone, s.order.phone2, s.order.district, s.order.address, s.order.entrance_code, s.order.region]))
+      await notifyOwner(`${x.test ? "[ТУРШИЛТ] " : ""}🌙 Dom Art — захиалга №${s.orderNo || "-"} хаяг, утас шинэчлэгдлээ\nУтас: ${[s.order.phone, s.order.phone2].filter(Boolean).join(", ")}\nХаяг: ${[s.order.region, s.order.district, s.order.address].filter(Boolean).join(" ")}${s.order.entrance_code ? `, орцны код ${s.order.entrance_code}` : ""}`);
     const bank = out.send_bank === true ? bankText(s.order) : "";
     if (bank) s.order.prepay = true;
     if (bank) { const mid = await dmSend(x.psid, { text: bank }); if (typeof mid === "string") s.botMids.push(mid); if (!mid) await notifyOwner(`🌙 Dom Art — ${x.name || "хэрэглэгч"}-д данс илгээж чадсангүй. Та өөрөө илгээнэ үү.`); }
     const tag = x.test ? "[ТУРШИЛТ] " : "";
     if (out.order_complete && !s.saved && (s.order.phone || s.order.phone2)) {
-      const o = { no: x.test ? "T" : await nextNo(), created: ubStr(), psid: x.psid, name: x.name, source: "чат (бот)", order: s.order, regional: !!s.order.region, test: !!x.test };
+      const o = { no: x.test ? "T" : await nextNo(), created: ubStr(), delivery: deliveryDay(), psid: x.psid, name: x.name, source: "чат (бот)", order: s.order, regional: !!s.order.region, test: !!x.test };
       if (!x.test) await pushOrder(o);
-      s.saved = true; await notifyOwner(`${tag}🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
+      s.orderNo = o.no; s.saved = true; await notifyOwner(`${tag}🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
     }
     if (bank && !out.need_owner) await notifyOwner(`${tag}🌙 Dom Art — данс илгээлээ\nХэрэглэгч: ${x.name || x.psid}\nУтас: ${s.order.phone || s.order.phone2 || "өгөөгүй"}\nТөлбөр орсон эсэхийг шалгаарай.`);
     if (out.need_owner) { s.owner_pending = true; await notifyOwner(`${tag}🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${x.name || x.psid}\nШалтгаан: ${out.owner_note || "-"}\nУтас: ${s.order.phone || "өгөөгүй"}\nСүүлийн мессеж: ${x.line.slice(0, 300)}`); }

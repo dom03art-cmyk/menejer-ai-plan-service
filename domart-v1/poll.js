@@ -81,8 +81,7 @@ const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх 
 function missing(o) {
   const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
   if (!String(o.region || "").trim()) {
-    if (!String(o.district || "").trim()) m.push("дүүрэг");
-    if (!/\d/.test(String(o.address || ""))) m.push("хороо, байр, орц, давхар, тоот");
+    if (!/\p{L}{2}|\d/u.test(String(o.address || ""))) m.push(String(o.district || "").trim() ? "хороо, байр, орц, давхар, тоот" : "дүүрэг, хороо, байр, орц, давхар, тоот");
   }
   if (!ph) m.push("8 оронтой утасны дугаар");
   return m;
