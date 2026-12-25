@@ -135,7 +135,7 @@ const bankOn = () => !!(process.env.DOMART_BANK_INFO || "").trim();
 function bankText(order) {
   if (!bankOn() || !(tinted(order) || order.region) || !(order.phone || order.phone2)) return "";
   const sum = (150000 + (tinted(order) ? 20000 : 0)) * Math.max(1, Math.floor(Number(order.qty)) || 1);
-  return `${BANK_TAG}\nТөлөх дүн: ${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮\n${process.env.DOMART_BANK_INFO.trim().replace(/\\n/g, "\n")}\nГүйлгээний утга: ${order.phone || order.phone2}\n\nШилжүүлснийхээ дараа баримтаа энд илгээгээрэй 🙏`;
+  return `${BANK_TAG}\nТөлөх дүн: ${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮\n${process.env.DOMART_BANK_INFO.trim().replace(/\\n/g, "\n")}\nГүйлгээний утга: ${order.phone || order.phone2}\n\n⚠️ Гүйлгээний утга дээр утасны дугаараа ЗААВАЛ бичээрэй. Бичээгүй бол таны төлбөр орсон эсэхийг шалгах боломжгүй.\n\nШилжүүлснийхээ дараа баримтаа энд илгээгээрэй 🙏`;
 }
 function orderSummary(o, s) {
   const color = tinted(o.order);
