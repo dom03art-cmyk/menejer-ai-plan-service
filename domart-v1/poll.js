@@ -75,6 +75,9 @@ function askPhone(reply, out, order, hist) {
   return `${reply}\nАдмин тантай эргээд холбогдоно, утасны дугаараа үлдээгээрэй 🙏`;
 }
 
+// Том сарны бүх асуултад өгөх тогтсон хариу (эзний баталсан текст)
+const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх бол утасны дугаараа үлдээнэ үү. Эсвэл 99994691 дугаараас тодруулж асуугаарай 🙏";
+
 // D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
 function make(D) {
   const tries = new Map();
@@ -106,6 +109,7 @@ function make(D) {
     if (!nl) return again("дахин шалгаж чадсангүй");
     if (nl.id !== d.last.id) return nl.page ? "хүн түрүүлж хариулсан" : again("нэмж бичсэн");
 
+    if (out.big_inquiry === true) { out.reply = BIG_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
     s.botMids = s.botMids || [];
     if (reply) {
@@ -150,4 +154,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { BIG_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
