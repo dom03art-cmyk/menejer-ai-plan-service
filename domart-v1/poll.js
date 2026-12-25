@@ -48,7 +48,7 @@ function decide(t, s, now, md, code) {
   if (md === "live" && human && last.at - lastPage.at < HUMAN_MS && now - last.at < HUMAN_WAIT_MS) return { go: false, why: "хүн хариулж байна" };
   const incoming = { texts: fresh.map((m) => m.text).filter(Boolean), images: fresh.flatMap((m) => m.images) };
   if (!incoming.texts.length && !incoming.images.length) return { go: false, why: "стикер" };
-  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS && !((s && s.botMids) || []).includes(m.id)).reduce((n, m) => n + m.files, 0) };
+  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: m.page ? adminize(lineOf(m)) : lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS && !((s && s.botMids) || []).includes(m.id)).reduce((n, m) => n + m.files, 0) };
 }
 
 // "Захиалах бол утас, хаягаа бичээрэй" гэдгийг дараалсан хоёр хариунд давтахгүй
@@ -58,6 +58,21 @@ function trimCta(reply, hist) {
   const prev = [...(hist || [])].reverse().find((h) => h.r === "a" && !/^\[зураг/.test(h.t));
   if (!prev || !/Захиалах бол[^.!?\n]*бичээрэй/i.test(prev.t)) return reply;
   return reply.replace(CTA, "").trim() || reply;
+}
+
+// "эзэн" гэдэг үгийг хэрэглэгчид хэзээ ч харуулахгүй → "админ"
+const FORMS = [["эзэнтэй", "админтай"], ["эзэнд", "админд"], ["эзнээс", "админаас"], ["эзнээр", "админаар"], ["эзний", "админы"], ["эзнийг", "админыг"], ["эзэн", "админ"], ["холбогдох хүн", "админ"]];
+function adminize(t) {
+  for (const [a, b] of FORMS) t = t.replace(new RegExp(`(?<!\\p{L})${a}(?!\\p{L})`, "giu"), (m) => (m[0] === m[0].toUpperCase() ? b[0].toUpperCase() + b.slice(1) : b));
+  return t;
+}
+// Админ руу шилжүүлэхэд утас нь мэдэгдээгүй, хариунд асуугаагүй бол утас асуусан мөр нэмнэ (дараалж давтахгүй)
+function askPhone(reply, out, order, hist) {
+  const o = { ...(order || {}), ...(out.order || {}) };
+  if (!reply || !out.need_owner || o.phone || o.phone2 || (order || {}).phone || /утас|дугаар/i.test(reply)) return reply;
+  const prev = [...(hist || [])].reverse().find((h) => h.r === "a");
+  if (prev && /утасны дугаараа/i.test(prev.t)) return reply;
+  return `${reply}\nАдмин тантай эргээд холбогдоно, утасны дугаараа үлдээгээрэй 🙏`;
 }
 
 // D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
@@ -91,7 +106,7 @@ function make(D) {
     if (!nl) return again("дахин шалгаж чадсангүй");
     if (nl.id !== d.last.id) return nl.page ? "хүн түрүүлж хариулсан" : again("нэмж бичсэн");
 
-    const reply = trimCta(String(out.reply || "").trim(), d.hist);
+    const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
     s.botMids = s.botMids || [];
     if (reply) {
       const mid = await D.send(t.psid, { text: reply.slice(0, 1990) });
@@ -135,4 +150,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { trimCta, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
