@@ -91,7 +91,7 @@ function parseOut(text) {
   return JSON.parse(t.slice(s, e + 1));
 }
 
-const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, region: "", notes: "" });
+const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, color: "", region: "", notes: "" });
 const newState = () => ({ hist: [], order: emptyOrder(), sent: {}, stage: "new", saved: false, mids: [], pending: [], lastAt: 0, paused: false, owner_pending: false });
 
 function stateNote(s, name) {
@@ -122,10 +122,14 @@ function buildMessages(s, name, incoming) {
   return msgs;
 }
 
+// Өөр өнгөөр будуулах захиалга: +20 000₮, урьдчилсан төлбөртэй
+const tinted = (order) => { const c = String((order || {}).color || "").trim(); return c && !/^бэлэн/i.test(c) ? c : ""; };
 function orderSummary(o, s) {
+  const color = tinted(o.order);
   return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[o.order.phone, o.order.phone2].filter(Boolean).join(", ") || "-"}`,
     o.order.region ? `Орон нутаг: ${o.order.region} (урьдчилсан төлбөр — эзэн шалгана)` : `Хаяг: ${[o.order.district, o.order.address].filter(Boolean).join(", ") || "-"}${o.order.entrance_code ? `, орцны код: ${o.order.entrance_code}` : ""}`,
-    `Тоо: ${o.order.qty || 1} ш · MOON DECOR 60x60, 150 000₮`, o.order.notes ? `Тэмдэглэл: ${o.order.notes}` : "", `Эх сурвалж: ${o.source}`].filter(Boolean).join("\n");
+    `Тоо: ${o.order.qty || 1} ш · MOON DECOR 60x60, ${color ? "170 000₮ (өнгөтэй)" : "150 000₮"}`,
+    color ? `ӨНГӨ: ${color}\n⚠️ Урьдчилсан төлбөртэй, 2 хоногт бэлэн болно. Эзэн төлбөр орсныг баталтал хүргэлтэд бүү өг.` : "", o.order.notes ? `Тэмдэглэл: ${o.order.notes}` : "", `Эх сурвалж: ${o.source}`].filter(Boolean).join("\n");
 }
 
 async function handle(body) {
