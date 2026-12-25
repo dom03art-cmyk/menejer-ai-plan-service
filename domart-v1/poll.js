@@ -181,6 +181,11 @@ function make(D) {
     if (out.big_lead === true) { out.reply = LEAD_TEXT; out.need_owner = true; out.big_inquiry = false; out.send_bank = false; out.order_complete = false; }
     else if (/том\s+(сар|хэмж)/i.test(String(out.reply || "")) && !/60\s*[×x*х]\s*60/iu.test(String(out.reply || ""))) out.big_inquiry = true;
     if (out.big_inquiry === true) { out.reply = BIG_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
+    // Өмнө захиалсан хүний дараагийн шинэ захиалга: хаяг, утас үлдэнэ, бусад нь шинэ
+    if (s.saved && out.new_order === true && out.order_complete) {
+      const o = s.order || {}; s.saved = false; s.reminded = false; s.orderNo = 0;
+      s.order = { ...o, qty: 1, color: "", notes: "", missing: "", locate: "", prepay: false };
+    }
     // Хаяг, утас дутуу бол захиалга бүртгэхгүй
     if (out.order_complete) {
       const miss = missing({ ...(s.order || {}), ...Object.fromEntries(Object.entries(out.order || {}).filter(([, v]) => v !== "" && v != null)) });
