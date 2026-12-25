@@ -43,8 +43,12 @@ function ubStr(d = new Date()) { const u = ubNow(d); return u.toISOString().slic
 function beforeCutoff(d = new Date()) { const u = ubNow(d); const [h, m] = CUTOFF.split(":").map(Number); return u.getUTCHours() * 60 + u.getUTCMinutes() < h * 60 + (m || 0); }
 
 // ---- эзэнд мэдэгдэл (Менежер AI пэйжээр, админ руу; 24 цагийн хязгаартай) ----
+const OWNER_DM = () => process.env.DOMART_OWNER_PSID || "7395596700526249"; // эзний Dom Art пэйж дээрх чат
 async function notifyOwner(text) {
   console.log("[domart] эзэнд:", text.replace(/\d{8}/g, "********"));
+  if (process.env.DOMART_NOTIFY === "0") return;
+  // Эхлээд Dom Art пэйжээс. Болохгүй бол (ж: 24 цагийн хязгаар) Менежер AI пэйжээр илгээнэ
+  if (await dmSend(OWNER_DM(), { text: String(text).slice(0, 1900) })) return;
   const token = process.env.FB_PAGE_TOKEN, admin = process.env.ADMIN_PSID;
   if (!token || !admin || process.env.DOMART_NOTIFY === "0") return;
   try {
@@ -247,7 +251,7 @@ router.get("/domart/orders", async (req, res) => {
 // ---- чат шалгагч (poll.js) ----
 const locks = new Map();
 const poller = POLL.make({
-  graph: POLL.graph, getS, setS, newState, notify: notifyOwner, send: dmSend,
+  owner: OWNER_DM, graph: POLL.graph, getS, setS, newState, notify: notifyOwner, send: dmSend,
   ask: async (s, name, incoming) => parseOut(await askClaude(buildMessages(s, name, incoming))),
   media: (keys) => (Array.isArray(keys) ? keys : []).filter((k) => MEDIA[k]).flatMap((k) => MEDIA[k].map(([type, file]) => [k, type, `${BASE()}/domart/m/${file}`])),
   // Нэг мессежийг нэг л удаа боловсруулна (deploy үед 2 сервер зэрэг ажиллаж болно)

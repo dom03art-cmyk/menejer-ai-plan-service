@@ -20,6 +20,7 @@ async function graph(pathq) {
   return j;
 }
 
+const NOTE = /^(\[ТУРШИЛТ\]\s*)?🌙 Dom Art —/u;
 // Graph-ийн чатыг энгийн бүтэц рүү: хуучнаас шинэ рүү
 function parseThread(c) {
   const user = ((c.participants && c.participants.data) || []).find((p) => String(p.id) !== PAGE);
@@ -27,7 +28,7 @@ function parseThread(c) {
     const att = (m.attachments && m.attachments.data) || [];
     return { id: m.id, at: Date.parse(m.created_time), page: String((m.from || {}).id) === PAGE, text: String(m.message || "").trim(), sticker: !!m.sticker,
       images: m.sticker ? [] : att.filter((a) => a.image_data && a.image_data.url).map((a) => a.image_data.url), files: att.length };
-  }).sort((a, b) => a.at - b.at);
+  }).filter((m) => !(m.page && NOTE.test(m.text))).sort((a, b) => a.at - b.at); // эзэнд явуулсан мэдэгдлийг ярианд тооцохгүй
   return { id: c.id, psid: user ? String(user.id) : "", name: user ? user.name || "" : "", msgs };
 }
 const lineOf = (m) => [m.text, m.files ? "[зураг/бичлэг]" : ""].filter(Boolean).join(" ") || (m.sticker ? "[стикер]" : "");
@@ -63,6 +64,7 @@ function trimCta(reply, hist) {
 function make(D) {
   const tries = new Map();
   async function one(t, md, now = Date.now()) {
+    if (md === "live" && D.owner && t.psid === D.owner()) return "эзний чат"; // мэдэгдэл ирдэг чатад бот хариулахгүй
     let s = (await D.getS(t.psid)) || D.newState();
     if (md === "live" && s.test) s = D.newState(); // туршилтын төлөвийг жинхэнэ горимд авч явахгүй
     const code = process.env.DOMART_TEST_CODE || "";
