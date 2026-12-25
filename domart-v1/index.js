@@ -72,8 +72,14 @@ async function askClaude(messages) {
   let last;
   for (let i = 0; i < 3; i++) {
     try {
-      const msg = await anth.messages.create({ model: MODEL(), max_tokens: 1200, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], messages });
-      return msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+      const msg = await anth.messages.create({ model: MODEL(), max_tokens: 3000, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], messages });
+      const out = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+      try { parseOut(out); return out; }
+      catch (e) {
+        // JSON биш хариу ирвэл шууд дахин асууна (хэрэглэгчийг хүлээлгэхгүй)
+        console.warn(`[domart] JSON биш хариу (${i + 1}/3): stop=${msg.stop_reason}, хэсэг=${msg.content.map((b) => b.type).join("+") || "-"}, урт=${out.length}`);
+        last = e; continue;
+      }
     } catch (e) { last = e; const s = e.status || 0; if (s && s < 500 && s !== 429) break; await sleep(1500 * (i + 1)); }
   }
   throw last;
@@ -103,11 +109,13 @@ function buildMessages(s, name, incoming) {
   const msgs = [];
   for (const h of s.hist.slice(-24)) {
     const role = h.r === "u" ? "user" : "assistant";
+    // Өмнөх хариуг JSON хэлбэрээр өгнө: энгийн текстээр өгвөл загвар түүнийг дуурайж JSON-оо орхидог
     if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content[0].text += "\n" + h.t;
     else msgs.push({ role, content: [{ type: "text", text: h.t }] });
   }
+  for (const m of msgs) if (m.role === "assistant") m.content[0].text = JSON.stringify({ reply: m.content[0].text });
   if (msgs.length && msgs[0].role === "assistant") msgs.unshift({ role: "user", content: [{ type: "text", text: "(яриа эхэлсэн)" }] });
-  const content = [{ type: "text", text: `[СИСТЕМИЙН ТӨЛӨВ]\n${stateNote(s, name)}\n\n[ХЭРЭГЛЭГЧИЙН ШИНЭ МЕССЕЖ]\n${incoming.texts.join("\n") || "(текстгүй)"}` }];
+  const content = [{ type: "text", text: `[СИСТЕМИЙН ТӨЛӨВ]\n${stateNote(s, name)}\n\n[ХЭРЭГЛЭГЧИЙН ШИНЭ МЕССЕЖ]\n${incoming.texts.join("\n") || "(текстгүй)"}\n\n[ГАРАЛТ] Зөвхөн заасан бүтэн JSON объект буцаа.` }];
   for (const url of incoming.images.slice(0, 3)) content.push({ type: "image", source: { type: "url", url } });
   if (msgs.length && msgs[msgs.length - 1].role === "user") { msgs[msgs.length - 1].content.push(...content); }
   else msgs.push({ role: "user", content });
@@ -168,7 +176,7 @@ async function handle(body) {
 
   const media = [];
   for (const k of Array.isArray(out.media) ? out.media : []) {
-    if (!MEDIA[k] || cur.sent[k]) continue;
+    if (!MEDIA[k] || (cur.sent[k] && out.resend !== true)) continue;
     cur.sent[k] = true; media.push(...MEDIA[k]);
   }
 

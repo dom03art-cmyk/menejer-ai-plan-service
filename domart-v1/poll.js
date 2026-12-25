@@ -9,6 +9,7 @@ const QUIET_MS = 8000;             // хэрэглэгч бичиж дууста
 const FRESH_MS = 30 * 60e3;        // үүнээс хуучин мессежид хариулахгүй
 const HUMAN_MS = 15 * 60e3;        // эзэн/Grok саяхан гараар бичсэн бол...
 const HUMAN_WAIT_MS = 3 * 60e3;    // ...эхлээд түүнийг хариулахыг хүлээнэ
+const MEDIA_MS = 24 * 3600e3;      // зөвхөн сүүлийн 24 цагт илгээсэн зургийг "саяхан илгээсэн" гэж үзнэ
 const MAX_TRY = 3;
 const FIELDS = "id,updated_time,participants,messages.limit(24){id,created_time,from,message,sticker,attachments{mime_type,image_data}}";
 
@@ -46,7 +47,7 @@ function decide(t, s, now, md, code) {
   if (md === "live" && human && last.at - lastPage.at < HUMAN_MS && now - last.at < HUMAN_WAIT_MS) return { go: false, why: "хүн хариулж байна" };
   const incoming = { texts: fresh.map((m) => m.text).filter(Boolean), images: fresh.flatMap((m) => m.images) };
   if (!incoming.texts.length && !incoming.images.length) return { go: false, why: "стикер" };
-  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page).reduce((n, m) => n + m.files, 0) };
+  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS).reduce((n, m) => n + m.files, 0) };
 }
 
 // D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
@@ -87,7 +88,7 @@ function make(D) {
       if (typeof mid === "string") s.botMids.push(mid);
     }
     for (const [k, type, url] of D.media(out.media)) {
-      if (s.sent[k] === true) continue;
+      if (s.sent[k] === true && out.resend !== true) continue;
       const mid = await D.send(t.psid, { attachment: { type, payload: { url, is_reusable: true } } });
       if (typeof mid === "string") s.botMids.push(mid);
     }
