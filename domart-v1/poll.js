@@ -47,7 +47,15 @@ function decide(t, s, now, md, code) {
   if (md === "live" && human && last.at - lastPage.at < HUMAN_MS && now - last.at < HUMAN_WAIT_MS) return { go: false, why: "хүн хариулж байна" };
   const incoming = { texts: fresh.map((m) => m.text).filter(Boolean), images: fresh.flatMap((m) => m.images) };
   if (!incoming.texts.length && !incoming.images.length) return { go: false, why: "стикер" };
-  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS).reduce((n, m) => n + m.files, 0) };
+  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS && !((s && s.botMids) || []).includes(m.id)).reduce((n, m) => n + m.files, 0) };
+}
+
+// "Захиалах бол утас, хаягаа бичээрэй" гэдгийг дараалсан хоёр хариунд давтахгүй
+const CTA = /\s*Захиалах бол[^.!?\n]*бичээрэй[^\p{L}\n]*$/iu;
+function trimCta(reply, hist) {
+  const prev = [...(hist || [])].reverse().find((h) => h.r === "a" && !/^\[зураг/.test(h.t));
+  if (!prev || !/Захиалах бол[^.!?\n]*бичээрэй/i.test(prev.t)) return reply;
+  return reply.replace(CTA, "").trim() || reply;
 }
 
 // D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
@@ -80,7 +88,7 @@ function make(D) {
     if (!nl) return again("дахин шалгаж чадсангүй");
     if (nl.id !== d.last.id) return nl.page ? "хүн түрүүлж хариулсан" : again("нэмж бичсэн");
 
-    const reply = String(out.reply || "").trim();
+    const reply = trimCta(String(out.reply || "").trim(), d.hist);
     s.botMids = s.botMids || [];
     if (reply) {
       const mid = await D.send(t.psid, { text: reply.slice(0, 1990) });
@@ -124,4 +132,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { make, mode, parseThread, decide, graph, PAGE };
+module.exports = { trimCta, make, mode, parseThread, decide, graph, PAGE };

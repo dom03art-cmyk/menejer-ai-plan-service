@@ -11,7 +11,7 @@ const router = express.Router();
 const MODEL = () => process.env.DOMART_MODEL || process.env.CLAUDE_WRITER_MODEL || "claude-sonnet-5";
 const DEBOUNCE_MS = Number(process.env.DOMART_DEBOUNCE_MS || 5000);
 const BASE = () => (process.env.PUBLIC_BASE_URL || "https://menejer-ai-plan-service.onrender.com").replace(/\/$/, "");
-const MEDIA = { real: [["image", "moon1.jpg"], ["image", "moon2.jpg"], ["video", "moon.mp4"]], hanger: [["image", "hanger.jpg"]] };
+const MEDIA = { real: [["image", "moon1.jpg"], ["image", "moon2.jpg"], ["video", "moon.mp4"]], hanger: [["image", "hanger.jpg"]], big: [["image", "big1.jpg"], ["image", "big2.jpg"], ["image", "big3.jpg"]] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- хадгалалт (Redis эсвэл санах ой) ----
@@ -98,7 +98,7 @@ function stateNote(s, name) {
   return [
     `Одоо: ${ubStr()} (УБ цаг). Өнөөдрийн хүргэлтэд орох хугацаа (${CUTOFF}) ${beforeCutoff() ? "хараахан өнгөрөөгүй" : "өнгөрсөн → маргаашийн хүргэлт"}.`,
     `Хэрэглэгчийн Facebook нэр: ${name || "тодорхойгүй"}.`,
-    `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
+    `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; том сарны зураг илгээсэн=${s.sent.big ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
     `Одоогийн захиалгын мэдээлэл: ${JSON.stringify(s.order)}`,
     "Өмнөх яриаг эзэн эсвэл өөр ажилтан бичсэн байж болно. Ярианд захиалга аль хэдийн бүртгэгдсэн, баталгаажсан бол дахин захиалга бүү бүртгэ (order_complete=false).",
   ].join("\n");
