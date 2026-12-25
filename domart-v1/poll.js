@@ -78,6 +78,7 @@ function askPhone(reply, out, order, hist) {
 // Том сарны бүх асуултад өгөх тогтсон хариу (эзний баталсан текст)
 const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх бол утасны дугаараа үлдээнэ үү. Эсвэл 99994691 дугаараас тодруулж асуугаарай 🙏";
 
+const LEAD_TEXT = "Баярлалаа 🙏 Админ тантай утсаар эргээд холбогдоно.";
 const SIZE_TEXT = "Манайх зөвхөн 60×60 см хэмжээтэй үйлдвэрлэдэг 🙏";
 
 // Шинэ мессежийн ҮГЭЭР хэмжээний асуултыг ялгана (өмнөх ярианаас болж AI андуурахаас сэргийлнэ): "big" | "size" | ""
@@ -137,6 +138,13 @@ function make(D) {
     const said = d.incoming.texts.join("\n");
     fixSize(out, said);
     if (out.size_inquiry === true && out.big_inquiry !== true) { out.reply = SIZE_TEXT + (/утас|дугаар|utas|dugaar/i.test(said) ? "\nУтас: 99994691" : ""); if (Array.isArray(out.media)) out.media = out.media.filter((k) => k !== "big"); out.need_owner = false; out.send_bank = false; out.order_complete = false; }
+    // Том сарны захиалгыг чатаар авахгүй: утас үлдээвэл админд дамжуулна
+    if (out.big_lead === true) {
+      const ph = (said.match(/(?<!\d)(\d{4})[\s-]?(\d{4})(?!\d)/) || []).slice(1).join("") || (out.order || {}).phone || (s.order || {}).phone;
+      if (ph) out.order = { ...(out.order || {}), phone: ph }; else { out.big_lead = false; out.big_inquiry = true; } // утас үлдээгээгүй бол асууна
+    }
+    if (out.big_lead === true) { out.reply = LEAD_TEXT; out.need_owner = true; out.big_inquiry = false; out.send_bank = false; out.order_complete = false; }
+    else if (/том\s+(сар|хэмж)/i.test(String(out.reply || "")) && !/60\s*[×x*х]\s*60/iu.test(String(out.reply || ""))) out.big_inquiry = true;
     if (out.big_inquiry === true) { out.reply = BIG_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
     s.botMids = s.botMids || [];
@@ -182,4 +190,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
