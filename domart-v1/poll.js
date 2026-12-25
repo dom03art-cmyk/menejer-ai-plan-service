@@ -78,11 +78,22 @@ function askPhone(reply, out, order, hist) {
 // Том сарны бүх асуултад өгөх тогтсон хариу (эзний баталсан текст)
 const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх бол утасны дугаараа үлдээнэ үү. Эсвэл 99994691 дугаараас тодруулж асуугаарай 🙏";
 
+// Үйлчилгээний газрын хаягт байр, тоот шаардахгүй
+const PLACE = /дэлгүүр|супермаркет|номин|маркет|салон|ресторан|кафе|зоогийн|оффис|албан|худалдаа|плаза|plaza|tower|тауэр|цамхаг|молл|mall|эмнэлэг|эмийн сан|сургууль|цэцэрлэг|банк|буудал|төв(?!\p{L}*\s*аймаг)|компани|фитнес/iu;
+const REMIND_MS = 2 * 3600e3;
+const remindText = (miss) => `Сайн байна уу 🌙 Захиалгыг тань бүртгэхэд ${miss.join(", ")} дутуу байна. Бичээд илгээвэл хүргэлтэд оруулъя 🙏`;
+// Шөнө (22:00–08:00 УБ) сануулга илгээхгүй: өглөөний 8 цаг хүртэл хойшлуулна
+function remindAt(now) {
+  const at = now + REMIND_MS, u = new Date(at + 8 * 3600e3), h = u.getUTCHours();
+  if (h >= 8 && h < 22) return at;
+  if (h >= 22) u.setUTCDate(u.getUTCDate() + 1);
+  u.setUTCHours(8, 0, 0, 0); return u.getTime() - 8 * 3600e3;
+}
 function missing(o) {
   const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
   if (!String(o.region || "").trim()) {
     if (!/\p{L}{2}|\d/u.test(String(o.address || ""))) m.push(String(o.district || "").trim() ? "хороо, байр, орц, давхар, тоот" : "дүүрэг, хороо, байр, орц, давхар, тоот");
-    else if (/байр|хотхон|хороолол/iu.test(o.address) && !/тоот|(?<!\d)\d{1,4}\s*[-–]\s*\d{1,4}(?![\d-])/iu.test(o.address)) m.push("тоот");
+    else if (/байр|хотхон|хороолол/iu.test(o.address) && !PLACE.test(o.address) && !/тоот|(?<!\d)\d{1,4}\s*[-–]\s*\d{1,4}(?![\d-])/iu.test(o.address)) m.push("тоот");
   }
   if (!ph) m.push("8 оронтой утасны дугаар");
   return m;
@@ -160,11 +171,12 @@ function make(D) {
     // Хаяг, утас дутуу бол захиалга бүртгэхгүй
     if (out.order_complete) {
       const miss = missing({ ...(s.order || {}), ...Object.fromEntries(Object.entries(out.order || {}).filter(([, v]) => v !== "" && v != null)) });
+      if (!miss.length && !s.saved && D.confirm) out.reply = D.confirm({ ...(s.order || {}), ...Object.fromEntries(Object.entries(out.order || {}).filter(([, v]) => v !== "" && v != null)) }, out);
       if (miss.length) { out.order_complete = false; if (!s.saved) out.reply = `Захиалгыг тань бүртгэхийн тулд ${miss.join(", ")} хэрэгтэй байна 🙏 Бичээд илгээгээрэй.`; }
     }
     // Данс хүссэн хүнд шууд өгнө (том сараас бусад). AI мартсан ч код илгээнэ
     if (asksBank(said) && !out.big_inquiry && !out.big_lead && out.send_bank !== true) {
-      out.send_bank = true; out.reply = (process.env.DOMART_BANK_INFO || "").trim() ? BANK_YES : BANK_LATER;
+      out.send_bank = true; out.reply = (out.order_complete && !s.saved ? out.reply + "\n\n" : "") + ((process.env.DOMART_BANK_INFO || "").trim() ? BANK_YES : BANK_LATER);
     }
     if (out.send_bank === true && !(process.env.DOMART_BANK_INFO || "").trim()) out.need_owner = true; // данс тохируулаагүй бол админ өөрөө илгээнэ
     if (typeof out.reply === "string") out.reply = out.reply.replace(/хүргэгчид бэлнээр төлнө/giu, "хүргэгчийн өгсөн дансаар төлнө").replace(/бэлнээр төлнө/giu, "дансаар төлнө");
@@ -183,8 +195,29 @@ function make(D) {
     for (const k of Array.isArray(out.media) ? out.media : []) s.sent[k] = true;
     s.botMids = s.botMids.slice(-40);
     await D.apply(s, out, { psid: t.psid, name: t.name, line: d.incoming.texts.join("\n") || "[зураг]", test: md === "test" });
+    // Хаягаа дутуу илгээсэн хүнд 2 цагийн дараа нэг удаа сануулна
+    if (D.remind) {
+      const o = s.order || {}, begun = o.phone || o.phone2 || o.district || o.address || o.region;
+      const bigOnly = out.big_inquiry || out.big_lead; if (out.big_lead) s.big = true; else if (begun && (o.address || o.district || o.region)) s.big = false;
+      if (begun && !bigOnly && !s.big && !s.saved && !s.reminded && s.stage !== "closed" && missing(o).length) await D.remind.set(t.psid, t.id, remindAt(now));
+      else await D.remind.del(t.psid);
+    }
     await D.setS(t.psid, s);
     return "хариулсан ✓";
+  }
+
+  async function remindOne(psid, tid, md, now = Date.now()) {
+    const s = await D.getS(psid);
+    if (!s || s.saved || s.reminded || s.paused || (md === "test" && !s.test) || (md === "live" && s.test)) return "сануулах шаардлагагүй";
+    const miss = missing(s.order || {}); if (!miss.length) return "сануулах шаардлагагүй";
+    const t = parseThread(await D.graph(`${tid}?fields=${encodeURIComponent(FIELDS)}`)), last = t.msgs[t.msgs.length - 1], user = [...t.msgs].reverse().find((m) => !m.page);
+    if (!last || !last.page || !user) return "хэрэглэгч бичсэн";
+    if (!(s.botMids || []).includes(last.id)) return "хүн хариулсан"; // админ, Grok өөрөө ярьж байвал оролцохгүй
+    if (now - user.at > 23.5 * 3600e3) return "24 цаг өнгөрсөн";
+    s.reminded = true; await D.setS(psid, s);
+    const mid = await D.send(psid, { text: remindText(miss) });
+    if (typeof mid === "string") { s.botMids = [...(s.botMids || []), mid].slice(-40); await D.setS(psid, s); }
+    return mid ? "сануулсан ✓" : "сануулга илгээж чадсангүй";
   }
 
   let running = false, okLogged = false, pauseUntil = 0, lastErr = "";
@@ -200,6 +233,7 @@ function make(D) {
         const r = await one(t, md).catch((e) => `алдаа: ${e.message}`);
         if (/✓|алдаа|чадсангүй|түрүүлж/.test(r)) console.log("[domart-poll]", t.psid.slice(-4), r);
       }
+      if (D.remind) for (const [psid, tid] of await D.remind.due(Date.now())) console.log("[domart-poll]", psid.slice(-4), await remindOne(psid, tid, md).catch((e) => `сануулга алдаа: ${e.message}`));
     } catch (e) {
       okLogged = false; if (e.message !== lastErr) { lastErr = e.message; console.warn("[domart-poll] чат уншиж чадсангүй —", e.message); }
       pauseUntil = Date.now() + 5 * 60e3;
@@ -210,6 +244,6 @@ function make(D) {
     console.log(`[domart-poll] эхэллээ, горим=${mode()}, ${EVERY() / 1000} сек тутам`);
     setInterval(tick, EVERY()).unref(); setTimeout(tick, 5000).unref();
   }
-  return { start, tick, one };
+  return { start, tick, one, remindOne };
 }
-module.exports = { missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { remindAt, remindText, missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };

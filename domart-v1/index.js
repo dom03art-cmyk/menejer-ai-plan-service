@@ -257,7 +257,7 @@ router.get("/domart/orders", async (req, res) => {
 
 
 // ---- чат шалгагч (poll.js) ----
-const locks = new Map();
+const locks = new Map(), reminders = new Map();
 const poller = POLL.make({
   owner: OWNER_DM, graph: POLL.graph, getS, setS, newState, notify: notifyOwner, send: dmSend,
   ask: async (s, name, incoming) => parseOut(await askClaude(buildMessages(s, name, incoming))),
@@ -265,6 +265,26 @@ const poller = POLL.make({
   // Нэг мессежийг нэг л удаа боловсруулна (deploy үед 2 сервер зэрэг ажиллаж болно)
   lock: async (mid) => { const c = await client(); if (c) return !!(await c.set(`domart:lock:${mid}`, "1", { NX: true, EX: 86400 })); if (locks.has(mid)) return false; locks.set(mid, 1); return true; },
   unlock: async (mid) => { const c = await client(); if (c) await c.del(`domart:lock:${mid}`); else locks.delete(mid); },
+  confirm: (x, out) => {
+    const color = tinted(x), n = Math.max(1, Math.floor(Number(x.qty)) || 1), won = `${String((color ? 170000 : 150000) * n).replace(/\B(?=(\d{3})+$)/g, " ")}₮`;
+    const addr = x.region || [[x.district, x.address].filter(Boolean).join(" "), x.entrance_code ? `код ${x.entrance_code}` : ""].filter(Boolean).join(", ");
+    const L = ["Баярлалаа! Захиалгыг тань бүртгэлээ 🌙", `📍 ${addr}`, `📞 ${x.phone || x.phone2}`];
+    if (color) L.push(`🎨 Өнгө: ${color}`, `💳 ${won}, урьдчилж шилжүүлнэ`, "📦 Төлбөр баталгаажсанаас хойш 2 хоногт бэлэн болно");
+    else if (x.region) L.push(`💳 ${won}, урьдчилж шилжүүлнэ`, "📦 Төлбөр баталгаажсаны дараа унаанд тавьж явуулна");
+    else { const [m, d] = deliveryDay().split("/"); L.push(`📦 Хүргэлт: ${m}-р сарын ${d} (${beforeCutoff() ? "өнөөдөр" : "маргааш"})`, `💳 ${won}, бараагаа хүлээж аваад төлнө`); }
+    if (x.missing && !/^байхгүй/i.test(x.missing)) L.push(`\nХүргэгч олоход ${x.missing} байвал бичээрэй 🙏`);
+    if (out.send_bank === true) L.push(`\nДансны мэдээллийг ${bankOn() ? "доор илгээлээ" : "удахгүй илгээнэ"} 🙏`);
+    return L.join("\n");
+  },
+  remind: {
+    set: async (psid, tid, at) => { const c = await client(); if (c) await c.zAdd("domart:remind", { score: at, value: `${psid}|${tid}` }); else reminders.set(psid, [tid, at]); },
+    del: async (psid) => { const c = await client(); if (!c) return void reminders.delete(psid); for (const v of await c.zRange("domart:remind", 0, -1)) if (v.startsWith(psid + "|")) await c.zRem("domart:remind", v); },
+    // zRem=1 болсон сервер л илгээнэ (deploy үед 2 сервер зэрэг ажиллаж болно)
+    due: async (now) => { const c = await client(), out = [];
+      if (c) { for (const v of await c.zRangeByScore("domart:remind", 0, now)) if (await c.zRem("domart:remind", v)) out.push([v.slice(0, v.indexOf("|")), v.slice(v.indexOf("|") + 1)]); }
+      else for (const [p, [tid, at]] of reminders) if (at <= now) { reminders.delete(p); out.push([p, tid]); }
+      return out; },
+  },
   apply: async (s, out, x) => {
     const was = s.saved ? JSON.stringify([s.order.phone, s.order.phone2, s.order.district, s.order.address, s.order.entrance_code, s.order.region]) : "";
     if (out.order && typeof out.order === "object") s.order = { ...emptyOrder(), ...s.order, ...Object.fromEntries(Object.entries(out.order).filter(([, v]) => v !== "" && v != null)) };
