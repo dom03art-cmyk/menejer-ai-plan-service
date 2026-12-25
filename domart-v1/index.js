@@ -240,7 +240,7 @@ async function handle(body) {
 router.use("/domart/m", express.static(path.join(__dirname, "media"), { maxAge: "7d", fallthrough: false }));
 
 router.post("/domart/chat", async (req, res) => {
-  if (POLL.mode() !== "off") return res.json({ reply: "", skipped: "poll" }); // чатыг poll.js хариуцаж байна — давхар хариулахгүй
+  if (POLL.mode() !== "off" || process.env.DOMART_CHAT !== "on") return res.json({ reply: "", skipped: "off" }); // чатыг poll.js хариуцаж байна — давхар хариулахгүй
   try { res.json(await handle(req.body || {})); }
   catch (e) { console.error("[domart] chat:", e.message); res.json({ reply: "" }); }
 });
