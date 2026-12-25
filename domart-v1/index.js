@@ -133,16 +133,16 @@ const tinted = (order) => { const c = String((order || {}).color || "").trim(); 
 const BANK_TAG = "💳 Төлбөрийн мэдээлэл";
 const bankOn = () => !!(process.env.DOMART_BANK_INFO || "").trim();
 function bankText(order) {
-  if (!bankOn() || !(tinted(order) || order.region) || !(order.phone || order.phone2)) return "";
+  if (!bankOn()) return "";
   const sum = (150000 + (tinted(order) ? 20000 : 0)) * Math.max(1, Math.floor(Number(order.qty)) || 1);
-  return `${BANK_TAG}\nТөлөх дүн: ${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮\n${process.env.DOMART_BANK_INFO.trim().replace(/\\n/g, "\n")}\nГүйлгээний утга: ${order.phone || order.phone2}\n\n⚠️ Гүйлгээний утга дээр утасны дугаараа ЗААВАЛ бичээрэй. Бичээгүй бол таны төлбөр орсон эсэхийг шалгах боломжгүй.\n\nШилжүүлснийхээ дараа баримтаа энд илгээгээрэй 🙏`;
+  return `${BANK_TAG}\nТөлөх дүн: ${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮\n${process.env.DOMART_BANK_INFO.trim().replace(/\\n/g, "\n")}\nГүйлгээний утга: ${order.phone || order.phone2 || "таны утасны дугаар"}\n\n⚠️ Гүйлгээний утга дээр утасны дугаараа ЗААВАЛ бичээрэй. Бичээгүй бол таны төлбөр орсон эсэхийг шалгах боломжгүй.\n\nШилжүүлснийхээ дараа баримтаа энд илгээгээрэй 🙏`;
 }
 function orderSummary(o, s) {
   const color = tinted(o.order);
   return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[o.order.phone, o.order.phone2].filter(Boolean).join(", ") || "-"}`,
     o.order.region ? `Орон нутаг: ${o.order.region} (урьдчилсан төлбөр — эзэн шалгана)` : `Хаяг: ${[o.order.district, o.order.address].filter(Boolean).join(", ") || "-"}${o.order.entrance_code ? `, орцны код: ${o.order.entrance_code}` : ""}`,
     `Тоо: ${o.order.qty || 1} ш · MOON DECOR 60x60, ${color ? "170 000₮ (өнгөтэй)" : "150 000₮"}`,
-    color ? `ӨНГӨ: ${color}\n⚠️ Урьдчилсан төлбөртэй, 2 хоногт бэлэн болно. Эзэн төлбөр орсныг баталтал хүргэлтэд бүү өг.` : "", o.order.notes ? `Тэмдэглэл: ${o.order.notes}` : "", `Эх сурвалж: ${o.source}`].filter(Boolean).join("\n");
+    color ? `ӨНГӨ: ${color}\n⚠️ Урьдчилсан төлбөртэй, 2 хоногт бэлэн болно. Эзэн төлбөр орсныг баталтал хүргэлтэд бүү өг.` : "", o.order.prepay && !color && !o.order.region ? "⚠️ Дансаар шилжүүлнэ гэсэн (манай данс авсан). Төлбөр орсон эсэхийг админаас лавлаж байж хүргэлтийн төлбөрийг тогтоо, давхар бүү авхуул." : "", o.order.notes ? `Тэмдэглэл: ${o.order.notes}` : "", `Эх сурвалж: ${o.source}`].filter(Boolean).join("\n");
 }
 
 async function handle(body) {
@@ -242,6 +242,7 @@ router.get("/domart/orders", async (req, res) => {
   const hours = Math.min(24 * 14, Number(req.query.hours) || 36);
   const since = Date.now() - hours * 3600e3;
   const all = (await listOrders()).filter((o) => !o.test && Date.parse(o.created.replace(" ", "T") + ":00+08:00") >= since).reverse();
+  for (const o of all) { const st = await getS(o.psid).catch(() => null); if (st && st.order && st.order.prepay) o.order.prepay = true; } // захиалга өгсний дараа данс авсан байж болно
   if (req.query.format === "json") return res.json({ now: ubStr(), hours, orders: all });
   const body = all.length ? all.map((o) => orderSummary(o)).join("\n\n") : "Шинэ захиалга алга.";
   res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
@@ -261,6 +262,7 @@ const poller = POLL.make({
     if (out.order && typeof out.order === "object") s.order = { ...emptyOrder(), ...s.order, ...Object.fromEntries(Object.entries(out.order).filter(([, v]) => v !== "" && v != null)) };
     if (out.stage) s.stage = String(out.stage);
     const bank = out.send_bank === true ? bankText(s.order) : "";
+    if (bank) s.order.prepay = true;
     if (bank) { const mid = await dmSend(x.psid, { text: bank }); if (typeof mid === "string") s.botMids.push(mid); if (!mid) await notifyOwner(`🌙 Dom Art — ${x.name || "хэрэглэгч"}-д данс илгээж чадсангүй. Та өөрөө илгээнэ үү.`); }
     const tag = x.test ? "[ТУРШИЛТ] " : "";
     if (out.order_complete && !s.saved && (s.order.phone || s.order.phone2)) {
@@ -268,6 +270,7 @@ const poller = POLL.make({
       if (!x.test) await pushOrder(o);
       s.saved = true; await notifyOwner(`${tag}🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
     }
+    if (bank && !out.need_owner) await notifyOwner(`${tag}🌙 Dom Art — данс илгээлээ\nХэрэглэгч: ${x.name || x.psid}\nУтас: ${s.order.phone || s.order.phone2 || "өгөөгүй"}\nТөлбөр орсон эсэхийг шалгаарай.`);
     if (out.need_owner) { s.owner_pending = true; await notifyOwner(`${tag}🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${x.name || x.psid}\nШалтгаан: ${out.owner_note || "-"}\nУтас: ${s.order.phone || "өгөөгүй"}\nСүүлийн мессеж: ${x.line.slice(0, 300)}`); }
   },
 });

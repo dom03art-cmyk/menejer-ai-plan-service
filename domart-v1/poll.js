@@ -69,7 +69,7 @@ function adminize(t) {
 // Админ руу шилжүүлэхэд утас нь мэдэгдээгүй, хариунд асуугаагүй бол утас асуусан мөр нэмнэ (дараалж давтахгүй)
 function askPhone(reply, out, order, hist) {
   const o = { ...(order || {}), ...(out.order || {}) };
-  if (!reply || !out.need_owner || o.phone || o.phone2 || (order || {}).phone || /утас|дугаар/i.test(reply)) return reply;
+  if (!reply || !out.need_owner || out.send_bank === true || o.phone || o.phone2 || (order || {}).phone || /утас|дугаар/i.test(reply)) return reply;
   const prev = [...(hist || [])].reverse().find((h) => h.r === "a");
   if (prev && /утасны дугаараа/i.test(prev.t)) return reply;
   return `${reply}\nАдмин тантай эргээд холбогдоно, утасны дугаараа үлдээгээрэй 🙏`;
@@ -78,6 +78,17 @@ function askPhone(reply, out, order, hist) {
 // Том сарны бүх асуултад өгөх тогтсон хариу (эзний баталсан текст)
 const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх бол утасны дугаараа үлдээнэ үү. Эсвэл 99994691 дугаараас тодруулж асуугаарай 🙏";
 
+function missing(o) {
+  const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
+  if (!String(o.region || "").trim()) {
+    if (!String(o.district || "").trim()) m.push("дүүрэг");
+    if (!/\d/.test(String(o.address || ""))) m.push("хороо, байр, орц, давхар, тоот");
+  }
+  if (!ph) m.push("8 оронтой утасны дугаар");
+  return m;
+}
+const BANK_YES = "Дансны мэдээллийг доор илгээлээ 🙏", BANK_LATER = "Дансны мэдээллийг удахгүй илгээнэ 🙏";
+const asksBank = (t) => /(?<!\p{L})(данс|dans)/iu.test(String(t || "")) && !/(шилжүүлсэн|шилжүүлчихсэн|хийсэн|хийчихсэн|орсон|shiljuulsen|hiisen|orson)/iu.test(String(t || ""));
 const LEAD_TEXT = "Баярлалаа 🙏 Админ тантай утсаар эргээд холбогдоно.";
 const SIZE_TEXT = "Манайх зөвхөн 60×60 см хэмжээтэй үйлдвэрлэдэг 🙏";
 
@@ -146,6 +157,17 @@ function make(D) {
     if (out.big_lead === true) { out.reply = LEAD_TEXT; out.need_owner = true; out.big_inquiry = false; out.send_bank = false; out.order_complete = false; }
     else if (/том\s+(сар|хэмж)/i.test(String(out.reply || "")) && !/60\s*[×x*х]\s*60/iu.test(String(out.reply || ""))) out.big_inquiry = true;
     if (out.big_inquiry === true) { out.reply = BIG_TEXT; out.need_owner = false; out.send_bank = false; out.order_complete = false; }
+    // Хаяг, утас дутуу бол захиалга бүртгэхгүй
+    if (out.order_complete) {
+      const miss = missing({ ...(s.order || {}), ...Object.fromEntries(Object.entries(out.order || {}).filter(([, v]) => v !== "" && v != null)) });
+      if (miss.length) { out.order_complete = false; if (!s.saved) out.reply = `Захиалгыг тань бүртгэхийн тулд ${miss.join(", ")} хэрэгтэй байна 🙏 Бичээд илгээгээрэй.`; }
+    }
+    // Данс хүссэн хүнд шууд өгнө (том сараас бусад). AI мартсан ч код илгээнэ
+    if (asksBank(said) && !out.big_inquiry && !out.big_lead && out.send_bank !== true) {
+      out.send_bank = true; out.reply = (process.env.DOMART_BANK_INFO || "").trim() ? BANK_YES : BANK_LATER;
+    }
+    if (out.send_bank === true && !(process.env.DOMART_BANK_INFO || "").trim()) out.need_owner = true; // данс тохируулаагүй бол админ өөрөө илгээнэ
+    if (typeof out.reply === "string") out.reply = out.reply.replace(/хүргэгчид бэлнээр төлнө/giu, "хүргэгчийн өгсөн дансаар төлнө").replace(/бэлнээр төлнө/giu, "дансаар төлнө");
     const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
     s.botMids = s.botMids || [];
     if (reply) {
@@ -190,4 +212,4 @@ function make(D) {
   }
   return { start, tick, one };
 }
-module.exports = { LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
