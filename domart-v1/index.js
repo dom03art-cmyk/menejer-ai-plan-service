@@ -5,6 +5,7 @@
 const express = require("express");
 const path = require("path");
 const { SYSTEM, CUTOFF } = require("./prompt");
+const POLL = require("./poll");
 const router = express.Router();
 
 const MODEL = () => process.env.DOMART_MODEL || process.env.CLAUDE_WRITER_MODEL || "claude-sonnet-5";
@@ -59,7 +60,7 @@ async function dmSend(psid, message) {
   try {
     const r = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message }) });
     if (!r.ok) { console.warn("[domart] fb илгээж чадсангүй", r.status, (await r.text()).slice(0, 300)); return false; }
-    return true;
+    const j = await r.json().catch(() => ({})); return j.message_id || true;
   } catch (e) { console.warn("[domart] fb алдаа:", e.message); return false; }
 }
 
@@ -93,6 +94,7 @@ function stateNote(s, name) {
     `Хэрэглэгчийн Facebook нэр: ${name || "тодорхойгүй"}.`,
     `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
     `Одоогийн захиалгын мэдээлэл: ${JSON.stringify(s.order)}`,
+    "Өмнөх яриаг эзэн эсвэл өөр ажилтан бичсэн байж болно. Ярианд захиалга аль хэдийн бүртгэгдсэн, баталгаажсан бол дахин захиалга бүү бүртгэ (order_complete=false).",
   ].join("\n");
 }
 
@@ -197,6 +199,7 @@ async function handle(body) {
 router.use("/domart/m", express.static(path.join(__dirname, "media"), { maxAge: "7d", fallthrough: false }));
 
 router.post("/domart/chat", async (req, res) => {
+  if (POLL.mode() !== "off") return res.json({ reply: "", skipped: "poll" }); // чатыг poll.js хариуцаж байна — давхар хариулахгүй
   try { res.json(await handle(req.body || {})); }
   catch (e) { console.error("[domart] chat:", e.message); res.json({ reply: "" }); }
 });
@@ -213,12 +216,35 @@ router.get("/domart/orders", async (req, res) => {
   if (!key || req.query.k !== key) return res.status(401).type("text").send("unauthorized");
   const hours = Math.min(24 * 14, Number(req.query.hours) || 36);
   const since = Date.now() - hours * 3600e3;
-  const all = (await listOrders()).filter((o) => Date.parse(o.created.replace(" ", "T") + ":00+08:00") >= since).reverse();
+  const all = (await listOrders()).filter((o) => !o.test && Date.parse(o.created.replace(" ", "T") + ":00+08:00") >= since).reverse();
   if (req.query.format === "json") return res.json({ now: ubStr(), hours, orders: all });
   const body = all.length ? all.map((o) => orderSummary(o)).join("\n\n") : "Шинэ захиалга алга.";
   res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
 });
 
+
+// ---- чат шалгагч (poll.js) ----
+const locks = new Map();
+const poller = POLL.make({
+  graph: POLL.graph, getS, setS, newState, notify: notifyOwner, send: dmSend,
+  ask: async (s, name, incoming) => parseOut(await askClaude(buildMessages(s, name, incoming))),
+  media: (keys) => (Array.isArray(keys) ? keys : []).filter((k) => MEDIA[k]).flatMap((k) => MEDIA[k].map(([type, file]) => [k, type, `${BASE()}/domart/m/${file}`])),
+  // Нэг мессежийг нэг л удаа боловсруулна (deploy үед 2 сервер зэрэг ажиллаж болно)
+  lock: async (mid) => { const c = await client(); if (c) return !!(await c.set(`domart:lock:${mid}`, "1", { NX: true, EX: 86400 })); if (locks.has(mid)) return false; locks.set(mid, 1); return true; },
+  unlock: async (mid) => { const c = await client(); if (c) await c.del(`domart:lock:${mid}`); else locks.delete(mid); },
+  apply: async (s, out, x) => {
+    if (out.order && typeof out.order === "object") s.order = { ...emptyOrder(), ...s.order, ...Object.fromEntries(Object.entries(out.order).filter(([, v]) => v !== "" && v != null)) };
+    if (out.stage) s.stage = String(out.stage);
+    const tag = x.test ? "[ТУРШИЛТ] " : "";
+    if (out.order_complete && !s.saved && (s.order.phone || s.order.phone2)) {
+      const o = { no: x.test ? "T" : await nextNo(), created: ubStr(), psid: x.psid, name: x.name, source: "чат (бот)", order: s.order, regional: !!s.order.region, test: !!x.test };
+      if (!x.test) await pushOrder(o);
+      s.saved = true; await notifyOwner(`${tag}🌙 Dom Art — шинэ захиалга\n${orderSummary(o)}`);
+    }
+    if (out.need_owner) { s.owner_pending = true; await notifyOwner(`${tag}🌙 Dom Art — эзний оролцоо хэрэгтэй\nХэрэглэгч: ${x.name || x.psid}\nШалтгаан: ${out.owner_note || "-"}\nСүүлийн мессеж: ${x.line.slice(0, 300)}`); }
+  },
+});
+poller.start();
 
 module.exports = router;
 module.exports._handle = handle;

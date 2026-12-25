@@ -1,0 +1,126 @@
+// Dom Art Decor-ын чатыг сервер өөрөө шалгаж хариулна (Facebook webhook ирэхгүй байгаа тул).
+// DOMART_POLL = off (анхдагч) | test (зөвхөн DOMART_TEST_CODE бичсэн чат) | live (бүх чат)
+// Хариулах нөхцөл: чатын хамгийн сүүлийн мессеж хэрэглэгчийнх, шинэ, өмнө нь боловсруулаагүй байх.
+const PAGE = process.env.DOMART_PAGE_ID || "712506738871073";
+const GRAPH = "https://graph.facebook.com/v21.0";
+const mode = () => { const m = String(process.env.DOMART_POLL || "off").toLowerCase(); return m === "live" || m === "test" ? m : "off"; };
+const EVERY = () => Math.max(15, Number(process.env.DOMART_POLL_SEC) || 25) * 1000;
+const QUIET_MS = 8000;             // хэрэглэгч бичиж дуустал хүлээнэ
+const FRESH_MS = 30 * 60e3;        // үүнээс хуучин мессежид хариулахгүй
+const HUMAN_MS = 15 * 60e3;        // эзэн/Grok саяхан гараар бичсэн бол...
+const HUMAN_WAIT_MS = 3 * 60e3;    // ...эхлээд түүнийг хариулахыг хүлээнэ
+const MAX_TRY = 3;
+const FIELDS = "id,updated_time,participants,messages.limit(24){id,created_time,from,message,sticker,attachments{mime_type,image_data}}";
+
+async function graph(pathq) {
+  const r = await fetch(`${GRAPH}/${pathq}${pathq.includes("?") ? "&" : "?"}access_token=${process.env.DOMART_PAGE_TOKEN}`, { signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) { const e = j.error || {}; const err = new Error(`${e.type || "HTTP"} ${e.code || r.status}/${e.error_subcode || "-"}: ${e.message || "алдаа"}`); err.code = e.code; throw err; }
+  return j;
+}
+
+// Graph-ийн чатыг энгийн бүтэц рүү: хуучнаас шинэ рүү
+function parseThread(c) {
+  const user = ((c.participants && c.participants.data) || []).find((p) => String(p.id) !== PAGE);
+  const msgs = ((c.messages && c.messages.data) || []).map((m) => {
+    const att = (m.attachments && m.attachments.data) || [];
+    return { id: m.id, at: Date.parse(m.created_time), page: String((m.from || {}).id) === PAGE, text: String(m.message || "").trim(), sticker: !!m.sticker,
+      images: m.sticker ? [] : att.filter((a) => a.image_data && a.image_data.url).map((a) => a.image_data.url), files: att.length };
+  }).sort((a, b) => a.at - b.at);
+  return { id: c.id, psid: user ? String(user.id) : "", name: user ? user.name || "" : "", msgs };
+}
+const lineOf = (m) => [m.text, m.files ? "[зураг/бичлэг]" : ""].filter(Boolean).join(" ") || (m.sticker ? "[стикер]" : "");
+
+// Энэ чатад одоо хариулах уу? {go:false, why} эсвэл {go:true, incoming, last, hist}
+function decide(t, s, now, md, code) {
+  const last = t.msgs[t.msgs.length - 1];
+  if (!t.psid || !last) return { go: false, why: "хоосон" };
+  if (md === "test" && !(code && t.msgs.some((m) => !m.page && m.text.includes(code))) && !(s && s.test)) return { go: false, why: "туршилтын чат биш" };
+  if (last.page) return { go: false, why: "хариулсан" };
+  if (now - last.at > FRESH_MS) return { go: false, why: "хуучин" };
+  if (now - last.at < QUIET_MS) return { go: false, why: "бичиж байна" };
+  if (s && s.paused) return { go: false, why: "зогсоосон" };
+  let i = t.msgs.length; while (i > 0 && !t.msgs[i - 1].page) i--;
+  const fresh = t.msgs.slice(i), lastPage = i > 0 ? t.msgs[i - 1] : null;
+  const human = lastPage && !((s && s.botMids) || []).includes(lastPage.id);
+  if (md === "live" && human && last.at - lastPage.at < HUMAN_MS && now - last.at < HUMAN_WAIT_MS) return { go: false, why: "хүн хариулж байна" };
+  const incoming = { texts: fresh.map((m) => m.text).filter(Boolean), images: fresh.flatMap((m) => m.images) };
+  if (!incoming.texts.length && !incoming.images.length) return { go: false, why: "стикер" };
+  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page).reduce((n, m) => n + m.files, 0) };
+}
+
+// D: index.js-ийн дотоод функцууд (турших үед хуурамчаар солино)
+function make(D) {
+  const tries = new Map();
+  async function one(t, md, now = Date.now()) {
+    let s = (await D.getS(t.psid)) || D.newState();
+    if (md === "live" && s.test) s = D.newState(); // туршилтын төлөвийг жинхэнэ горимд авч явахгүй
+    const code = process.env.DOMART_TEST_CODE || "";
+    const d = decide(t, s, now, md, code);
+    if (!d.go) return d.why;
+    if (!(await D.lock(d.last.id))) return "боловсруулсан";
+    const again = async (why) => { await D.unlock(d.last.id); return why; };
+    s.hist = d.hist; if (md === "test") s.test = true;
+    if (d.pageMedia >= 2) s.sent.real = true;
+
+    let out;
+    try { out = await D.ask(s, t.name, d.incoming); }
+    catch (e) {
+      const n = (tries.get(d.last.id) || 0) + 1; tries.set(d.last.id, n);
+      console.warn(`[domart-poll] AI алдаа (${n}/${MAX_TRY}):`, e.message);
+      if (n < MAX_TRY) return again("дахин оролдоно");
+      tries.delete(d.last.id); await D.notify(`🌙 Dom Art — бот хариулж чадсангүй. ${t.name || "Хэрэглэгч"}-ийн чатад та өөрөө хариулна уу.`); return "AI алдаа";
+    }
+    tries.delete(d.last.id);
+
+    // AI бодож байх зуур хүн хариулсан эсвэл хэрэглэгч нэмж бичсэн бол илгээхгүй
+    const cur = parseThread(await D.graph(`${t.id}?fields=${encodeURIComponent(FIELDS)}`).catch(() => ({ messages: { data: [] } })));
+    const nl = cur.msgs[cur.msgs.length - 1];
+    if (!nl) return again("дахин шалгаж чадсангүй");
+    if (nl.id !== d.last.id) return nl.page ? "хүн түрүүлж хариулсан" : again("нэмж бичсэн");
+
+    const reply = String(out.reply || "").trim();
+    s.botMids = s.botMids || [];
+    if (reply) {
+      const mid = await D.send(t.psid, { text: reply.slice(0, 1990) });
+      if (!mid) { await D.notify(`🌙 Dom Art — ${t.name || "хэрэглэгч"}-д хариу илгээж чадсангүй. Та өөрөө хариулна уу.`); return "илгээж чадсангүй"; }
+      if (typeof mid === "string") s.botMids.push(mid);
+    }
+    for (const [k, type, url] of D.media(out.media)) {
+      if (s.sent[k] === true) continue;
+      const mid = await D.send(t.psid, { attachment: { type, payload: { url, is_reusable: true } } });
+      if (typeof mid === "string") s.botMids.push(mid);
+    }
+    for (const k of Array.isArray(out.media) ? out.media : []) s.sent[k] = true;
+    s.botMids = s.botMids.slice(-40);
+    await D.apply(s, out, { psid: t.psid, name: t.name, line: d.incoming.texts.join("\n") || "[зураг]", test: md === "test" });
+    await D.setS(t.psid, s);
+    return "хариулсан ✓";
+  }
+
+  let running = false, okLogged = false, pauseUntil = 0, lastErr = "";
+  async function tick() {
+    const md = mode();
+    if (md === "off" || running || !process.env.DOMART_PAGE_TOKEN || Date.now() < pauseUntil) return;
+    running = true;
+    try {
+      const j = await D.graph(`me/conversations?platform=messenger&limit=10&fields=${encodeURIComponent(FIELDS)}`);
+      const threads = (j.data || []).map(parseThread);
+      if (!okLogged) { okLogged = true; lastErr = ""; console.log(`[domart-poll] чат уншиж байна: ${threads.length} чат, горим=${md}`); }
+      for (const t of threads) {
+        const r = await one(t, md).catch((e) => `алдаа: ${e.message}`);
+        if (/✓|алдаа|чадсангүй|түрүүлж/.test(r)) console.log("[domart-poll]", t.psid.slice(-4), r);
+      }
+    } catch (e) {
+      okLogged = false; if (e.message !== lastErr) { lastErr = e.message; console.warn("[domart-poll] чат уншиж чадсангүй —", e.message); }
+      pauseUntil = Date.now() + 5 * 60e3;
+    } finally { running = false; }
+  }
+  function start() {
+    if (mode() === "off") return;
+    console.log(`[domart-poll] эхэллээ, горим=${mode()}, ${EVERY() / 1000} сек тутам`);
+    setInterval(tick, EVERY()).unref(); setTimeout(tick, 5000).unref();
+  }
+  return { start, tick, one };
+}
+module.exports = { make, mode, parseThread, decide, graph, PAGE };
