@@ -90,7 +90,12 @@ function missing(o) {
   const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
   if (!String(o.region || "").trim()) {
     if (!/\p{L}{2}|\d/u.test(String(o.address || ""))) m.push(String(o.district || "").trim() ? "хороо, байр, орц, давхар, тоот" : "дүүрэг, хороо, байр, орц, давхар, тоот");
-    else if (/байр|хотхон|хороолол/iu.test(o.address) && !PLACE.test(o.address) && !/тоот|(?<!\d)\d{1,4}\s*[-–]\s*\d{1,4}(?![\d-])/iu.test(o.address)) m.push("тоот");
+    else if (/байр|хотхон|хороолол/iu.test(o.address) && !PLACE.test(o.address)) {
+      if (!String(o.district || "").trim() && !/хотхон|хороолол/iu.test(o.address)) m.push("дүүрэг");
+      if (!/хороо(?!л)/iu.test(o.address)) m.push("хороо");
+      if (!/орц/iu.test(o.address)) m.push("орц");
+      if (!/тоот|(?<!\d)\d{1,4}\s*[-–]\s*\d{1,4}(?![\d-])/iu.test(o.address)) m.push("тоот");
+    }
   }
   if (!ph) m.push("8 оронтой утасны дугаар");
   return m;
@@ -156,6 +161,12 @@ function make(D) {
 
     const said = d.incoming.texts.join("\n");
     fixSize(out, said);
+    // Өмнөх ярианы том сарны сэдвээр дахин мэдэгдэхгүй
+    if (sizeKind(said) !== "big" && !out.big_lead) {
+      const old = /(том\s+сар|том\s+хэмж|\d\s*метр)/iu;
+      if (out.need_owner && old.test(String(out.owner_note || ""))) out.need_owner = false;
+      if (out.order && old.test(String(out.order.notes || ""))) out.order.notes = "";
+    }
     if (out.size_inquiry === true && out.big_inquiry !== true) { out.reply = SIZE_TEXT + (/утас|дугаар|utas|dugaar/i.test(said) ? "\nУтас: 99994691" : ""); if (Array.isArray(out.media)) out.media = out.media.filter((k) => k !== "big"); out.need_owner = false; out.send_bank = false; out.order_complete = false; }
     // Том сарны захиалгыг чатаар авахгүй: утас үлдээвэл админд дамжуулна
     if (out.big_lead === true) {
