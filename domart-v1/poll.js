@@ -48,7 +48,7 @@ function decide(t, s, now, md, code) {
   if (md === "live" && human && last.at - lastPage.at < HUMAN_MS && now - last.at < HUMAN_WAIT_MS) return { go: false, why: "хүн хариулж байна" };
   const incoming = { texts: fresh.map((m) => m.text).filter(Boolean), images: fresh.flatMap((m) => m.images) };
   if (!incoming.texts.length && !incoming.images.length) return { go: false, why: "стикер" };
-  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: m.page ? adminize(lineOf(m)) : lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS && !((s && s.botMids) || []).includes(m.id)).reduce((n, m) => n + m.files, 0) };
+  return { go: true, last, incoming, hist: t.msgs.slice(0, i).map((m) => ({ r: m.page ? "a" : "u", t: m.page ? noPay(adminize(lineOf(m))) : lineOf(m) })).filter((h) => h.t), pageMedia: t.msgs.filter((m) => m.page && now - m.at < MEDIA_MS && !((s && s.botMids) || []).includes(m.id)).reduce((n, m) => n + m.files, 0) };
 }
 
 // "Захиалах бол утас, хаягаа бичээрэй" гэдгийг дараалсан хоёр хариунд давтахгүй
@@ -82,13 +82,10 @@ const BIG_TEXT = "Захиалгаар том хэмжээтэй хийлгэх 
 const PLACE = /дэлгүүр|супермаркет|номин|маркет|салон|ресторан|кафе|зоогийн|оффис|албан|худалдаа|плаза|plaza|tower|тауэр|цамхаг|молл|mall|эмнэлэг|эмийн сан|сургууль|цэцэрлэг|банк|буудал|төв(?!\p{L}*\s*аймаг)|компани|фитнес/iu;
 const REMIND_MS = 2 * 3600e3;
 const remindText = (miss) => `Сайн байна уу 🌙 Захиалгыг тань бүртгэхэд ${miss.join(", ")} дутуу байна. Бичээд илгээвэл хүргэлтэд оруулъя 🙏`;
-// Шөнө (22:00–08:00 УБ) сануулга илгээхгүй: өглөөний 8 цаг хүртэл хойшлуулна
-function remindAt(now) {
-  const at = now + REMIND_MS, u = new Date(at + 8 * 3600e3), h = u.getUTCHours();
-  if (h >= 8 && h < 22) return at;
-  if (h >= 22) u.setUTCDate(u.getUTCDate() + 1);
-  u.setUTCHours(8, 0, 0, 0); return u.getTime() - 8 * 3600e3;
-}
+const remindAt = (now) => now + REMIND_MS; // 24/7
+// "Бараагаа хүлээж аваад төлнө" гэдгийг хэрэглэгчид бичихгүй (эзний шийдвэр)
+const PAY = /[, \t]*(?:бөгөөд|ба|мөн)?\s*(?:та\s+)?(?:бараагаа|барааг)?\s*хүлээж\s+(?:авч|аваад|авахдаа)\s*(?:л\s+)?төл\p{L}*(?:\s+(?:шүү|болно))?/giu;
+const noPay = (t) => String(t).replace(PAY, "").replace(/(^|\n)[ \t.,]+/g, "$1").replace(/[ \t]+([.,!])/g, "$1").replace(/([.!?])\s*[.,]+/g, "$1").trim();
 function missing(o) {
   const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
   if (!String(o.region || "").trim()) {
@@ -180,7 +177,7 @@ function make(D) {
     }
     if (out.send_bank === true && !(process.env.DOMART_BANK_INFO || "").trim()) out.need_owner = true; // данс тохируулаагүй бол админ өөрөө илгээнэ
     if (typeof out.reply === "string") out.reply = out.reply.replace(/хүргэгчид бэлнээр төлнө/giu, "хүргэгчийн өгсөн дансаар төлнө").replace(/бэлнээр төлнө/giu, "дансаар төлнө");
-    const reply = askPhone(adminize(trimCta(String(out.reply || "").trim(), d.hist)), out, s.order, d.hist);
+    const reply = askPhone(noPay(adminize(trimCta(String(out.reply || "").trim(), d.hist))), out, s.order, d.hist);
     s.botMids = s.botMids || [];
     if (reply) {
       const mid = await D.send(t.psid, { text: reply.slice(0, 1990) });
@@ -246,4 +243,4 @@ function make(D) {
   }
   return { start, tick, one, remindOne };
 }
-module.exports = { remindAt, remindText, missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };
+module.exports = { noPay, remindAt, remindText, missing, BANK_YES, BANK_LATER, LEAD_TEXT, sizeKind, BIG_TEXT, SIZE_TEXT, trimCta, adminize, askPhone, make, mode, parseThread, decide, graph, PAGE };

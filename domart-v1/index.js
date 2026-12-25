@@ -42,7 +42,15 @@ function ubNow(d = new Date()) { const u = new Date(d.getTime() + 8 * 3600e3); r
 function ubStr(d = new Date()) { const u = ubNow(d); return u.toISOString().slice(0, 16).replace("T", " "); }
 function beforeCutoff(d = new Date()) { const u = ubNow(d); const [h, m] = CUTOFF.split(":").map(Number); return u.getUTCHours() * 60 + u.getUTCMinutes() < h * 60 + (m || 0); }
 
-const deliveryDay = (d = new Date()) => { const u = ubNow(beforeCutoff(d) ? d : new Date(d.getTime() + 86400e3)); return `${u.getUTCMonth() + 1}/${u.getUTCDate()}`; };
+// Booklo өдөр бүр хүргэнэ, зөвхөн эдгээр өдөр амарна (сар/өдөр)
+const DAYS_OFF = (process.env.DOMART_DAYS_OFF || "1/1,1/2").split(",").map((x) => x.trim());
+function delivery(d = new Date()) {
+  let n = beforeCutoff(d) ? 0 : 1, u;
+  for (;; n++) { u = ubNow(new Date(d.getTime() + n * 86400e3)); if (!DAYS_OFF.includes(`${u.getUTCMonth() + 1}/${u.getUTCDate()}`)) break; }
+  const m = u.getUTCMonth() + 1, day = u.getUTCDate();
+  return { md: `${m}/${day}`, text: `${m}-р сарын ${day}${n === 0 ? " (өнөөдөр)" : n === 1 ? " (маргааш)" : ""}` };
+}
+const deliveryDay = (d) => delivery(d).md;
 
 // ---- эзэнд мэдэгдэл (Менежер AI пэйжээр, админ руу; 24 цагийн хязгаартай) ----
 const OWNER_DM = () => process.env.DOMART_OWNER_PSID || "7395596700526249"; // эзний Dom Art пэйж дээрх чат
@@ -97,12 +105,12 @@ function parseOut(text) {
   return JSON.parse(t.slice(s, e + 1));
 }
 
-const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, color: "", region: "", missing: "", notes: "" });
+const emptyOrder = () => ({ phone: "", phone2: "", district: "", address: "", entrance_code: "", qty: 1, color: "", region: "", missing: "", locate: "", notes: "" });
 const newState = () => ({ hist: [], order: emptyOrder(), sent: {}, stage: "new", saved: false, mids: [], pending: [], lastAt: 0, paused: false, owner_pending: false });
 
 function stateNote(s, name) {
   return [
-    `Одоо: ${ubStr()} (УБ цаг). Өнөөдрийн хүргэлтэд орох хугацаа (${CUTOFF}) ${beforeCutoff() ? "хараахан өнгөрөөгүй" : "өнгөрсөн → маргаашийн хүргэлт"}.`,
+    `Одоо: ${ubStr()} (УБ цаг). Одоо захиалбал хүргэх өдөр: ${delivery().text}. (Booklo 1 сарын 1, 2-нд амарна.)`,
     `Хэрэглэгчийн Facebook нэр: ${name || "тодорхойгүй"}.`,
     `Төлөв: stage=${s.stage}; бодит зураг илгээсэн=${s.sent.real ? "тийм" : "үгүй"}; өлгүүрийн зураг илгээсэн=${s.sent.hanger ? "тийм" : "үгүй"}; том сарны зураг илгээсэн=${s.sent.big ? "тийм" : "үгүй"}; захиалга бүртгэгдсэн=${s.saved ? "тийм" : "үгүй"}; данс автоматаар илгээнэ=${bankOn() ? "тийм" : "үгүй"}; эзэнд шилжүүлсэн асуудал хүлээгдэж байна=${s.owner_pending ? "тийм" : "үгүй"}.`,
     `Одоогийн захиалгын мэдээлэл: ${JSON.stringify(s.order)}`,
@@ -146,6 +154,7 @@ function orderSummary(o, s) {
   const sum = (color ? 170000 : 150000) * Math.max(1, Math.floor(Number(x.qty)) || 1), won = `${String(sum).replace(/\B(?=(\d{3})+$)/g, " ")}₮`;
   return [`№${o.no} — ${o.created} (УБ)`, `Нэр: ${o.name || "-"}`, `Утас: ${[x.phone, x.phone2].filter(Boolean).join(", ") || "-"}`,
     `Хаяг: ${addr || "-"}`, `Дутуу: ${x.missing && !/^байхгүй/i.test(x.missing) ? x.missing : "байхгүй"}`,
+    !x.region && (!x.district || /^тийм/i.test(x.locate || "")) ? "🗺 Sell Bot: хаягийг газрын зургаас шалгаж, дүүрэг, байршлыг тодорхойл" : "",
     `Бүтээгдэхүүн: MOON DECOR 60x60, ${x.qty || 1} ш${color ? `, ӨНГӨ: ${color} (2 хоногт бэлэн)` : ""}`,
     prepaid ? `Төлбөр: ${won} урьдчилж. ⚠️ Төлбөр орсныг эзэн баталтал хүргэлтэд бүү өг. Баталсны дараа 0₮ хураалгана.`
       : x.prepay ? `Төлбөр: ${won}. ⚠️ Манай данс авсан: шилжүүлсэн эсэхийг админаас лавла, орсон бол 0₮ хураалгана.` : `Төлбөр: хүргэлтээр ${won} хураалгана`,
@@ -252,7 +261,7 @@ router.get("/domart/orders", async (req, res) => {
   for (const o of all) { const st = await getS(o.psid).catch(() => null); if (st && st.order && st.orderNo === o.no) o.order = st.order; else if (st && st.order && st.order.prepay) o.order.prepay = true; } // захиалга өгсний дараа данс авсан байж болно
   if (req.query.format === "json") return res.json({ now: ubStr(), hours, orders: all });
   const body = all.length ? all.map((o) => orderSummary(o)).join("\n\n") : "Шинэ захиалга алга.";
-  res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ.\n\n${body}\n`);
+  res.type("text").send(`Dom Art Decor — Make системийн захиалга (сүүлийн ${hours} цаг, одоо ${ubStr()} УБ)\nЗахиалга бүрийг №-ээр нь шалгаж, бүртгэлд аль хэдийн байгаа бол дахин бүү бүртгэ. «🗺» тэмдэгтэй хаягийг Sell Bot газрын зургаас тодорхойлно.\n\n${body}\n`);
 });
 
 
@@ -271,7 +280,7 @@ const poller = POLL.make({
     const L = ["Баярлалаа! Захиалгыг тань бүртгэлээ 🌙", `📍 ${addr}`, `📞 ${x.phone || x.phone2}`];
     if (color) L.push(`🎨 Өнгө: ${color}`, `💳 ${won}, урьдчилж шилжүүлнэ`, "📦 Төлбөр баталгаажсанаас хойш 2 хоногт бэлэн болно");
     else if (x.region) L.push(`💳 ${won}, урьдчилж шилжүүлнэ`, "📦 Төлбөр баталгаажсаны дараа унаанд тавьж явуулна");
-    else { const [m, d] = deliveryDay().split("/"); L.push(`📦 Хүргэлт: ${m}-р сарын ${d} (${beforeCutoff() ? "өнөөдөр" : "маргааш"})`, `💳 ${won}, бараагаа хүлээж аваад төлнө`); }
+    else L.push(`📦 Хүргэлт: ${delivery().text}. Ачааллаас хамаарч хойшилж магадгүй`, `💰 ${won}, хүргэлт үнэгүй`);
     if (x.missing && !/^байхгүй/i.test(x.missing)) L.push(`\nХүргэгч олоход ${x.missing} байвал бичээрэй 🙏`);
     if (out.send_bank === true) L.push(`\nДансны мэдээллийг ${bankOn() ? "доор илгээлээ" : "удахгүй илгээнэ"} 🙏`);
     return L.join("\n");
@@ -309,4 +318,4 @@ poller.start();
 module.exports = router;
 module.exports._handle = handle;
 module.exports._bank = { bankText, buildMessages, newState };
-module.exports._ub = { ubStr, beforeCutoff };
+module.exports._ub = { delivery, ubStr, beforeCutoff };
