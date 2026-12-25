@@ -35,7 +35,7 @@ const lineOf = (m) => [m.text, m.files ? "[зураг/бичлэг]" : ""].filte
 function decide(t, s, now, md, code) {
   const last = t.msgs[t.msgs.length - 1];
   if (!t.psid || !last) return { go: false, why: "хоосон" };
-  if (md === "test" && !(code && t.msgs.some((m) => !m.page && m.text.includes(code))) && !(s && s.test)) return { go: false, why: "туршилтын чат биш" };
+  if (md === "test" && !(code && t.msgs.some((m) => !m.page && m.text.toLowerCase().includes(code.toLowerCase()))) && !(s && s.test)) return { go: false, why: "туршилтын чат биш" };
   if (last.page) return { go: false, why: "хариулсан" };
   if (now - last.at > FRESH_MS) return { go: false, why: "хуучин" };
   if (now - last.at < QUIET_MS) return { go: false, why: "бичиж байна" };
