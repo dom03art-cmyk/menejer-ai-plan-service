@@ -82,6 +82,7 @@ function missing(o) {
   const m = [], ph = [o.phone, o.phone2].some((p) => /^\d{8}$/.test(String(p || "").replace(/^\+?976/, "").replace(/\D/g, "")));
   if (!String(o.region || "").trim()) {
     if (!/\p{L}{2}|\d/u.test(String(o.address || ""))) m.push(String(o.district || "").trim() ? "хороо, байр, орц, давхар, тоот" : "дүүрэг, хороо, байр, орц, давхар, тоот");
+    else if (/байр|хотхон|хороолол/iu.test(o.address) && !/тоот|(?<!\d)\d{1,4}\s*[-–]\s*\d{1,4}(?![\d-])/iu.test(o.address)) m.push("тоот");
   }
   if (!ph) m.push("8 оронтой утасны дугаар");
   return m;
